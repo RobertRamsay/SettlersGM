@@ -9,7 +9,7 @@
 # Sync: the Mac's ~/SettlersGM_build is a git clone, made from a bundle the first time. Later it
 # gets a bundle of the commits it lacks and fast-forwards. Only committed work goes over. If the
 # Mac's clone has commits that are not here, or is on another branch, it stops.
-# Output: SettlersGM_V<xyz0>.app.zip copied to LOCAL_OUT (default: ../SettlersGM_Builds).
+# Output: SettlersGM_V<xyz0>_MacOS_n.app.zip and .dmg copied to LOCAL_OUT (default: ../SettlersGM_Builds).
 # Settings: MAC_HOST (default: mac), REMOTE_DIR (default: ~/SettlersGM_build), BRANCH (main).
 set -eu
 
@@ -60,7 +60,7 @@ bash "$REPO/tools/mac/mac_terminal_run.sh" --host "$MAC_HOST" --name sgm_mac_rel
     "cd $REMOTE_DIR && sh tools/mac/mac_release.sh" \
     || fail "the release on $MAC_HOST failed (log: $MAC_HOST:/tmp/sgm_mac_release.log)"
 
-echo "== Copying $NAME.app.zip to $LOCAL_OUT"
+echo "== Copying ${NAME}_MacOS_n.app.zip and .dmg to $LOCAL_OUT"
 mkdir -p "$LOCAL_OUT"
-scp -q "$MAC_HOST:$OUT/$NAME.app.zip" "$LOCAL_OUT/"
-ls -l "$LOCAL_OUT/$NAME.app.zip"
+scp -q "$MAC_HOST:$OUT/${NAME}_MacOS_n.app.zip" "$MAC_HOST:$OUT/${NAME}_MacOS_n.dmg" "$LOCAL_OUT/"
+ls -l "$LOCAL_OUT/${NAME}_MacOS_n".*

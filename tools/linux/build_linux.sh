@@ -11,7 +11,7 @@
 # Output: release/SettlersGM_V<xyz0>_linux.zip (the executable, assets and a
 # START-HERE.txt). The name follows the Windows and Mac files: V1250 for 1.2.5.
 #
-# Needs python3, zip, the GameMaker runtime with its Linux modules
+# Needs python3, zip, ffmpeg, the GameMaker runtime with its Linux modules
 # (GM_RUNTIME) and a GameMaker user folder holding licence.plist (GM_USER).
 set -eu
 
@@ -34,6 +34,10 @@ step() { echo; echo "==== $*"; }
 [ -x "$IGOR" ] || fail "no Linux Igor at $IGOR (set GM_RUNTIME)"
 [ -f "$GMUSER/licence.plist" ] || fail "no licence.plist in '$GMUSER' (set GM_USER)"
 [ -n "$VER" ] || fail "no option_linux_version in options/linux/options_linux.yy"
+# Igor converts the sounds with the system's ffmpeg on Linux (the Windows
+# runtime brings its own). Without it, it hangs at "Converting snd_..." for ever.
+command -v ffprobe >/dev/null 2>&1 && command -v ffmpeg >/dev/null 2>&1 \
+    || fail "ffmpeg is required (sudo apt install ffmpeg)"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/sgm_linux.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
