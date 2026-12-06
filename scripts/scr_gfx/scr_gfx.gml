@@ -523,6 +523,24 @@ function fullscreen_step() {
    display. */
 function fullscreen_set(_on) {
     global.fullscreen_on = _on;
+    if (os_type == os_linux) {
+        /* Linux gets the runtime's real fullscreen. The borderless-window
+           trick below works around DXGI swap-chain faults that only Windows
+           has, and on a Linux desktop it does not work: GNOME (Wayland or X)
+           keeps the window's title bar and pushes the window below its own
+           top bar, so the control panel at the bottom ends up off screen.
+           Real fullscreen asks the window manager for it properly - no
+           border, top bar covered. */
+        window_set_fullscreen(_on);
+        if (!_on) {
+            var _lsize = display_window_size();
+            window_set_size(_lsize[0], _lsize[1]);
+            with (obj_game) {
+                alarm[0] = 1;
+            }
+        }
+        return;
+    }
     if (_on) {
         window_set_showborder(false);
         var _reserve = 1;
