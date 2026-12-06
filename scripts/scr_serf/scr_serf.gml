@@ -1285,7 +1285,9 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
             } else if (s.walking_dir1 == -1) {
                 /* Likewise the building he was sent to. */
                 var _flag2 = game.get_flag(s.walking_dest);
-                if (_flag2 != undefined && _flag2.has_building()) {
+                if (_flag2 != undefined && _flag2.has_building() &&
+                    _flag2.get_building().get_owner() == get_owner()) {
+                    /* Not if it was captured: its books are the new owner's. */
                     _flag2.get_building().requested_serf_lost();
                 }
             }
@@ -1656,7 +1658,11 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
                or already be burning when he arrives. Use the normal lost
                recovery without set_lost_state(): that helper tries to cancel
                the request through the same missing building. */
-            if (_building == undefined || _building.is_burning()) {
+            /* Captured while he walked counts as gone too: knight_occupy()
+               wiped his booking, and walking in would put him in an enemy
+               building and take his arrival off the new owner's count. */
+            if (_building == undefined || _building.is_burning() ||
+                _building.get_owner() != get_owner()) {
                 fault_note("serf.walking.no_building_at_dest",
                            "serf " + string(get_index()) +
                            " at " + string(pos) +
@@ -1864,7 +1870,9 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
                 /* As in set_lost_state: the destination failing is often
                    the flag, road or building having gone. */
                 var _flag = game.get_flag(s.walking_dest);
-                if (_flag != undefined && _flag.has_building()) {
+                if (_flag != undefined && _flag.has_building() &&
+                    _flag.get_building().get_owner() == get_owner()) {
+                    /* Not if it was captured: its books are the new owner's. */
                     _flag.get_building().requested_serf_lost();
                 }
             } else if (s.walking_dir1 != 6) {

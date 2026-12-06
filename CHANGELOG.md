@@ -7,6 +7,21 @@ Entries up to 1.2.0 are rebuilt from the git history. Those commit messages
 are short, so the early notes are summaries, and the odd change may sit one
 release out from where it really shipped.
 
+## 1.2.5
+
+- **Fixed: a crash when a building under attack burned down.** The knight
+  called out to defend it was waiting at the door when the building burned and
+  disappeared, and stepping out of a building that no longer existed crashed
+  the game. He now heads home like the building's other knights, and the
+  attacker who was waiting for him gives up and goes home too.
+- **Fixed: captured buildings getting their knight count wrong.** When a
+  building fell while some of its old owner's knights were still busy with it
+  (a second defender still fighting outside, or reinforcements on the way), a
+  defender who won his fight could walk into the now-enemy building and join
+  its garrison. Those knights could also take themselves off the new owner's
+  count, which broke it. Knights from the old side now head home instead and
+  leave the new owner's count alone.
+
 ## 1.2.4
 
 - **Fixed: a one-second freeze every 10–15 seconds** in games against the AI.

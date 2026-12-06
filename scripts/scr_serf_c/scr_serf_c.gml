@@ -109,6 +109,19 @@ function serf_handle_serf_knight_engaging_building_state(_serf) {
   }
 }
 
+/// The building a defender came out of, at the tile up-left of where he is
+/// fighting - or undefined if it has gone, is burning, or now belongs to
+/// someone else. Only then is its knight count still his to change.
+function def_building_if_ours(_serf, def_serf) {
+  var map = _serf.game.get_map();
+  var building = _serf.game.get_building_at_pos(map.move_up_left(def_serf.pos));
+  if (building == undefined || building.is_burning() ||
+      building.get_owner() != def_serf.get_owner()) {
+    return undefined;
+  }
+  return building;
+}
+
 function serf_set_fight_outcome(_serf, attacker, defender) {
   /* Calculate "morale" for attacker. */
   var exp_factor = 1 << (attacker.get_type() - SerfType.knight0);
@@ -160,6 +173,23 @@ function serf_handle_serf_knight_prepare_attacking(_serf) {
   if (cf_lost_partner(_serf, def_serf)) {
     return;
   }
+  /* The defender is on his way out (leave_for_fight, then leaving_building,
+     then prepare_defending). Anything else means he was sent off instead -
+     his building went while he waited - and this attacker would wait for
+     him forever. */
+  if (def_serf.state != SerfState.knight_leave_for_fight &&
+      def_serf.state != SerfState.leaving_building &&
+      def_serf.state != SerfState.knight_prepare_defending) {
+    fault_note("serf.prepare_attacking.defender_gone",
+               "serf " + string(_serf.get_index()) +
+               " defender " + string(def_serf.get_index()) +
+               " state " + string(def_serf.state));
+    _serf.s.attacking_def_index = 0;
+    _serf.state = SerfState.lost;
+    _serf.s.lost_field_B = 0;
+    _serf.counter = 0;
+    return;
+  }
   if (def_serf.state == SerfState.knight_prepare_defending) {
     /* Change state of attacker. */
     _serf.state = SerfState.knight_attacking;
@@ -177,6 +207,20 @@ function serf_handle_serf_knight_prepare_attacking(_serf) {
 function serf_handle_serf_knight_leave_for_fight_state(_serf) {
   _serf.tick = _serf.game.get_tick() & 0xFFFF;
   _serf.counter = 0;
+
+  /* call_defender_out() takes this knight off the building's knight list, so
+     if the building burns while he waits for the door, burnup() never reaches
+     him. Once it is gone he has nothing to leave and nothing to defend:
+     send him off the way burnup() sends every other knight in it. The
+     attacker sees he is not coming and gives up too
+     (serf_handle_serf_knight_prepare_attacking). */
+  if (_serf.game.get_building_at_pos(_serf.pos) == undefined) {
+    fault_note("serf.leave_for_fight.no_building",
+               "serf " + string(_serf.get_index()) +
+               " at " + string(_serf.pos));
+    _serf.castle_deleted(_serf.pos, false);
+    return;
+  }
 
   if (!_serf.game.get_map().other_serf_at(_serf, _serf.pos)) {
     _serf.leave_building(1);
@@ -227,8 +271,22 @@ function serf_handle_knight_attacking(_serf) {
           _serf.counter = 255;
           _serf.set_type(SerfType.dead);
         } else {
-          /* Defender returns to building. */
-          def_serf.enter_building(-1, 1);
+          /* Defender returns to building - if it is still his. Another
+             attacker can take it while this duel is going on; then
+             knight_occupy() has already reset its books to the new owner's
+             knight, and walking in would both put him in an enemy garrison
+             and take his arrival off the new owner's count. */
+          var home = def_building_if_ours(_serf, def_serf);
+          if (home != undefined) {
+            def_serf.enter_building(-1, 1);
+          } else {
+            fault_note("serf.defender_victory.building_lost",
+                       "serf " + string(def_serf.get_index()) +
+                       " at " + string(def_serf.pos));
+            def_serf.state = SerfState.lost;
+            def_serf.s.lost_field_B = 0;
+            def_serf.counter = 0;
+          }
 
           /* Attacker dies. */
           _serf.state = SerfState.knight_attacking_defeat;
@@ -257,10 +315,12 @@ function serf_handle_knight_attacking(_serf) {
           _serf.animation = 168;
           _serf.counter = 0;
 
-          var obj = _serf.game.get_map().get_obj_index(
-                                 _serf.game.get_map().move_up_left(def_serf.pos));
-          var building = _serf.game.get_building(obj);
-          building.requested_knight_defeat_on_walk();
+          /* His place is handed back only if the building is still his side's:
+             once captured, its count belongs to the new owner. */
+          var building = def_building_if_ours(_serf, def_serf);
+          if (building != undefined) {
+            building.requested_knight_defeat_on_walk();
+          }
         }
 
         /* Defender dies. */
@@ -1253,7 +1313,9 @@ function serf_handle_state_knight_free_walking(_serf) {
               var dest = _serf.game.get_flag(_other.s.walking_dest);
               if (dest != undefined && dest.has_building()) {
                 var building = dest.get_building();
-                if (!building.has_inventory()) {
+                /* Captured since he set out: its count is not his any more. */
+                if (!building.has_inventory() &&
+                    building.get_owner() == _other.get_owner()) {
                   building.requested_knight_attacking_on_walk();
                 }
               }
