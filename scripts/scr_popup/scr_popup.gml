@@ -396,10 +396,12 @@ function popup_init_tables() {
     /* Color::green */
     global.popup_color_green = make_colour_rgb(0x73, 0xb3, 0x43);
     /* Not in the original: text that changes when clicked - the options
-       values - in a lighter green than the labels, and white under the
-       pointer. See popup_draw_link_string. */
-    global.popup_color_link = make_colour_rgb(0xb4, 0xf0, 0x7c);
-    global.popup_color_link_hover = make_colour_rgb(0xff, 0xff, 0xff);
+       values - on a wooden plank, in the yellow and dark edge the original
+       letters its plaques with (START, LOAD...), paler under the pointer.
+       See popup_draw_link_string. */
+    global.popup_color_link = make_colour_rgb(221, 221, 0);
+    global.popup_color_link_edge = make_colour_rgb(85, 34, 0);
+    global.popup_color_link_hover = make_colour_rgb(255, 255, 160);
     /* Color(0xcf, 0x63, 0x63) used by the stat 7 chart */
     global.popup_color_chart_red = make_colour_rgb(0xcf, 0x63, 0x63);
 

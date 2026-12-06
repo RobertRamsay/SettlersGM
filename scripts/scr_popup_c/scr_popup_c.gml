@@ -42,11 +42,11 @@ function popup_c_init_tables() {
     Action.options_music_vol_plus, 106, 40, 16, 16,
     Action.options_sfx_vol_minus, 90, 56, 16, 16,
     Action.options_sfx_vol_plus, 106, 56, 16, 16,
-    /* The three values below are the whole space the value has, from the
-       end of the longer label (English or German) to the icon or the box
-       edge, and popup_draw_link_string centres the value in exactly this
-       rectangle - drawn 8 to the right of these numbers, the inset. Screen
-       stops at 104, short of the fullscreen icon. */
+    /* The four values (Screen, Messages, Invert, Sfx) are drawn on planks
+       whose size depends on the language, so popup_options_clkmap
+       (scr_popup_b) replaces these four rectangles with the planks'
+       before any click or hover is tested. The numbers here only hold
+       their places. */
     Action.options_screen_shape, 56, 72, 48, 16,      /* after "Screen"    */
     Action.options_fullscreen, 106, 72, 16, 16,
     Action.options_message_count_1, 80, 88, 48, 16,   /* after "Meldungen" */
@@ -1468,7 +1468,9 @@ function popup_handle_box_close_clk(_popup, _cx, _cy) {
 
 function popup_handle_box_options_clk(_popup, _cx, _cy) {
   popup_c_init_tables();
-  popup_handle_clickmap(_popup, _cx, _cy, global.popup_c_clk_box_options);
+  /* The values' planks in place of their table entries - see
+     popup_options_value_rect. */
+  popup_handle_clickmap(_popup, _cx, _cy, popup_options_clkmap());
 }
 
 function popup_handle_game_end_clk(_popup, _cx, _cy) {

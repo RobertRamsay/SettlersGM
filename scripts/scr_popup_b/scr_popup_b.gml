@@ -633,28 +633,121 @@ function popup_draw_no_save_quit_confirm_box(_popup) {
     _popup.draw_green_string(0, 125, L("  Yes       No"));
 }
 
-/// A value that changes when clicked: lighter green than a label, white while
-/// the pointer is over its clickmap rectangle, and centred in the space that
-/// rectangle gives it. Both come from the options clickmap itself, so what
-/// lights up is exactly what a click would change, and the value sits in the
-/// middle of what a click would hit. _from_x, when given, starts the space
-/// further right than the rectangle does - for Sfx, whose rectangle takes in
-/// its label as well.
-function popup_draw_link_string(_popup, _sy, _str, _action, _from_x = undefined) {
-    popup_c_init_tables();
-    var _r = popup_clkmap_rect(global.popup_c_clk_box_options, _action);
-    var _x0 = _r[0] + 8;
-    var _x1 = _r[0] + 8 + _r[2];
-    if (_from_x != undefined) {
-        _x0 = _from_x;
+/// The options values that change when clicked, each on a wooden plank.
+/// Where a plank goes depends on the labels and values, which depend on the
+/// language, so it is worked out here rather than written into the clickmap:
+/// popup_options_clkmap puts these same rectangles in place of the table's,
+/// so the plank is exactly what a click hits and what lights up.
+///
+///   Screen            from just after its label to just short of the
+///                     fullscreen tick
+///   Messages, Invert  one shared left edge, after the longer of the two
+///                     labels, and the right edge under the tick column -
+///                     further only if the longest value would not fit
+///                     (German "Wenig")
+///   Sfx               just around its word, where the word always sat
+///
+/// [x, y, w, h] in clickmap coordinates, which are the ones draw_popup_icon
+/// takes. undefined for any other action.
+#macro POPUP_PLANK_H        16
+#macro POPUP_PLANK_TICK_L  104   /* the tick column, icon column 13 */
+#macro POPUP_PLANK_TICK_R  120
+
+function popup_options_label_end(_label) {
+    /* Labels are drawn from icon column 1. */
+    return 8 + string_length(_label) * GFX_TEXT_CHAR_W;
+}
+
+function popup_options_value_rect(_action) {
+    switch (_action) {
+        case Action.options_screen_shape: {
+            var _x0 = popup_options_label_end(L("Screen")) + 2;
+            return [_x0, 72, POPUP_PLANK_TICK_L - 2 - _x0, POPUP_PLANK_H];
+        }
+        case Action.options_message_count_1:
+        case Action.options_map_drag: {
+            var _x0 = max(popup_options_label_end(L("Messages")),
+                          popup_options_label_end(L("Invert"))) + 2;
+            var _widest = 0;
+            var _values = [L("All"), L("Most"), L("Few"), L("None"), L("Yes"), L("No")];
+            for (var _i = 0; _i < array_length(_values); _i++) {
+                _widest = max(_widest, string_length(_values[_i]));
+            }
+            var _x1 = max(POPUP_PLANK_TICK_R, _x0 + _widest * GFX_TEXT_CHAR_W + 6);
+            var _y = (_action == Action.options_map_drag) ? 104 : 88;
+            return [_x0, _y, _x1 - _x0, POPUP_PLANK_H];
+        }
+        case Action.options_sfx_stereo: {
+            /* Centred where the word was before it had a plank: between the
+               end of "Sfx" and the exit icon. */
+            var _w = string_length(popup_options_stereo_name()) * GFX_TEXT_CHAR_W;
+            var _x = 32 + (76 - _w) div 2;
+            return [_x - 4, 124, _w + 8, POPUP_PLANK_H];
+        }
     }
-    var _x = _x0 + ((_x1 - _x0) - string_length(_str) * GFX_TEXT_CHAR_W) div 2;
+    return undefined;
+}
+
+function popup_options_stereo_name() {
+    return sfx_stereo_enabled() ? "Stereo" : "Mono";
+}
+
+/// The options clickmap with each value's plank in place of its entry.
+function popup_options_clkmap() {
+    popup_c_init_tables();
+    var _src = global.popup_c_clk_box_options;
+    var _map = array_create(array_length(_src));
+    array_copy(_map, 0, _src, 0, array_length(_src));
+    var _i = 0;
+    while (_map[_i] >= 0) {
+        var _r = popup_options_value_rect(_map[_i]);
+        if (_r != undefined) {
+            _map[_i + 1] = _r[0];
+            _map[_i + 2] = _r[1];
+            _map[_i + 3] = _r[2];
+            _map[_i + 4] = _r[3];
+        }
+        _i += 5;
+    }
+    return _map;
+}
+
+/// A plank _w wide at clickmap position _x, _y: plain wood and bevel cut from
+/// the original's START plaque (icon 266), which has eight rows of wood above
+/// its lettering. The same wood and edge as the minus, plus and tick buttons.
+#macro POPUP_PLANK_ICON 266
+
+function popup_draw_plank(_x, _y, _w) {
+    var _sx = _x + 8;   /* as draw_popup_icon places things */
+    var _sy = _y + 9;
+    var _h = POPUP_PLANK_H;
+    for (var _xx = 2; _xx < _w - 2; _xx += 28) {
+        var _seg = min(28, _w - 2 - _xx);
+        gfx_draw_sprite_region(_sx + _xx, _sy + 2,  Asset.icon, POPUP_PLANK_ICON, 2, 2, _seg, 8);
+        gfx_draw_sprite_region(_sx + _xx, _sy + 10, Asset.icon, POPUP_PLANK_ICON, 2, 2, _seg, 4);
+        gfx_draw_sprite_region(_sx + _xx, _sy,      Asset.icon, POPUP_PLANK_ICON, 2, 0, _seg, 2);
+        gfx_draw_sprite_region(_sx + _xx, _sy + _h - 2, Asset.icon, POPUP_PLANK_ICON, 2, 30, _seg, 2);
+    }
+    gfx_draw_sprite_region(_sx,          _sy + 2, Asset.icon, POPUP_PLANK_ICON, 0,  2, 2, _h - 4);
+    gfx_draw_sprite_region(_sx + _w - 2, _sy + 2, Asset.icon, POPUP_PLANK_ICON, 30, 2, 2, _h - 4);
+    gfx_draw_sprite_region(_sx,          _sy,          Asset.icon, POPUP_PLANK_ICON, 0,  0,  2, 2);
+    gfx_draw_sprite_region(_sx + _w - 2, _sy,          Asset.icon, POPUP_PLANK_ICON, 30, 0,  2, 2);
+    gfx_draw_sprite_region(_sx,          _sy + _h - 2, Asset.icon, POPUP_PLANK_ICON, 0,  30, 2, 2);
+    gfx_draw_sprite_region(_sx + _w - 2, _sy + _h - 2, Asset.icon, POPUP_PLANK_ICON, 30, 30, 2, 2);
+}
+
+/// A value that changes when clicked: its plank, then the value centred on
+/// it in plaque yellow, paler while the pointer is over it.
+function popup_draw_link_string(_popup, _str, _action) {
+    var _r = popup_options_value_rect(_action);
+    popup_draw_plank(_r[0], _r[1], _r[2]);
 
     var _colour = global.popup_color_link;
-    if (popup_clkmap_hover_action(_popup, global.popup_c_clk_box_options) == _action) {
+    if (popup_clkmap_hover_action(_popup, popup_options_clkmap()) == _action) {
         _colour = global.popup_color_link_hover;
     }
-    gfx_draw_string(_x, _sy + 9, _str, _colour, -1);
+    var _x = _r[0] + (_r[2] - string_length(_str) * GFX_TEXT_CHAR_W) div 2;
+    gfx_draw_string(_x + 8, _r[1] + 4 + 9, _str, _colour, global.popup_color_link_edge);
 }
 
 function popup_draw_options_box(_popup) {
@@ -711,7 +804,7 @@ function popup_draw_options_box(_popup) {
        meets the monitor, so one row. "Fullscreen" was ten characters and the
        shape needs five of them; the icon says the rest. */
     _popup.draw_green_string(1, 76, L("Screen"));
-    popup_draw_link_string(_popup, 76, display_aspect_name(), Action.options_screen_shape);
+    popup_draw_link_string(_popup, display_aspect_name(), Action.options_screen_shape);
 
     /* Fullscreen mode */
     var _fullscreen_sprite = 220;
@@ -731,7 +824,7 @@ function popup_draw_options_box(_popup) {
         }
     }
     _popup.draw_green_string(1, 92, L("Messages"));
-    popup_draw_link_string(_popup, 92, _value, Action.options_message_count_1);
+    popup_draw_link_string(_popup, _value, Action.options_message_count_1);
 
     // Not in the original. There are only two possible drag behaviours and they
     // differ by nothing but the sign: No grabs the ground, so the pixel under
@@ -744,7 +837,7 @@ function popup_draw_options_box(_popup) {
         _invert_value = L("Yes");
     }
     _popup.draw_green_string(1, 108, L("Invert"));
-    popup_draw_link_string(_popup, 108, _invert_value, Action.options_map_drag);
+    popup_draw_link_string(_popup, _invert_value, Action.options_map_drag);
 
     /* Not in the original: the Amiga had four channels and one mix, so there
        was nothing to choose. Stereo places each effect across the sound stage
@@ -752,17 +845,10 @@ function popup_draw_options_box(_popup) {
        distance-from-centre VOLUME is not a stereo effect and applies either
        way, so Mono is a narrower picture, not a flatter one.
 
-       Bottom band, left of the exit icon: every row above is taken. "Stereo"
-       is six characters from column 5, so it ends at x 88 and stays clear of
-       the icon at 112. */
-    var _stereo_value = "Mono";
-    if (sfx_stereo_enabled()) {
-        _stereo_value = "Stereo";
-    }
+       Bottom band, left of the exit icon: every row above is taken. Its
+       plank hugs the word, well clear of the icon at 112. */
     _popup.draw_green_string(1, 128, "Sfx");
-    /* Centred between the end of "Sfx" (x 40) and the end of its click
-       area (x 116), just short of the exit icon at 120. */
-    popup_draw_link_string(_popup, 128, _stereo_value, Action.options_sfx_stereo, 40);
+    popup_draw_link_string(_popup, popup_options_stereo_name(), Action.options_sfx_stereo);
 
     _popup.draw_popup_icon(14, 128, 60); /* exit */
 }
