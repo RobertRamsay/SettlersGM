@@ -7,6 +7,16 @@ Entries up to 1.2.0 are rebuilt from the git history. Those commit messages
 are short, so the early notes are summaries, and the odd change may sit one
 release out from where it really shipped.
 
+## 1.2.6
+
+- **The Options box shows what you can click.** The Screen, Messages, Invert
+  and Sfx settings now sit on small wooden planks with yellow lettering, like
+  the game's other buttons, instead of being green text that looked the same
+  as the labels. Click a plank to change the setting. (Clicking the Sfx label
+  itself no longer switches Mono/Stereo - only its plank does.)
+- **Linux: fullscreen covers the whole screen.** It now uses real fullscreen,
+  so the desktop's top bar no longer pushes the control panel off the bottom.
+
 ## 1.2.5
 
 - **Fixed: a crash when a building under attack burned down.** The knight
