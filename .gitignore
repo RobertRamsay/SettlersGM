@@ -64,3 +64,4 @@ Buildtools/__pycache__/
 
 # Patch files handed over in chat, not part of the project.
 *.patch
+release/
