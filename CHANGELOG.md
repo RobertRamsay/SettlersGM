@@ -7,6 +7,26 @@ Entries up to 1.2.0 are rebuilt from the git history. Those commit messages
 are short, so the early notes are summaries, and the odd change may sit one
 release out from where it really shipped.
 
+## 1.2.7
+
+- **Fixed: a crash while the computer player was planning a road.** Where two
+  neighbouring points of ground ended up five steps apart in height, the road
+  search ran off the end of its slope table and the game stopped. Steeper
+  ground now simply costs the most to cross.
+- **Fixed: a digger could carry on after his building site was gone.** If the
+  site burned or was pulled down, a digger the site had lost track of kept
+  reshaping the ground, which is the likely way that five-step slope appeared.
+  Every building now remembers which serf it sent for, and a digger stops as
+  soon as his site is gone.
+- **Fixed: garrisons miscounting the knights on their way.** A knight who got
+  lost could be taken off a garrison's count twice, so it called for the wrong
+  number of replacements.
+- **Better crash reports.** They now check the map and the diggers at the
+  moment of the crash, and keep the rare warnings instead of filling up with
+  repeated ones. After sending a report you can also share the game it
+  crashed in: upload the crash save to Google Drive or similar and paste the
+  link. Nothing is uploaded unless you paste a link yourself.
+
 ## 1.2.6
 
 - **The Options box shows what you can click.** The Screen, Messages, Invert
