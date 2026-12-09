@@ -84,30 +84,10 @@ if (global.locale_asking) {
     exit;
 }
 
-// The crash question, when the last run left a report and there is somewhere to
-// send it. Answered once and remembered, so a no is a no for good.
+// The crash questions: whether to send the report (answered once and
+// remembered, so a no is a no for good), then whether to share the save.
 if (global.crash_asking && !global.net_chat_open) {
-    if (keyboard_check_pressed(ord("Y"))) {
-        crash_answer(true);
-    } else if (keyboard_check_pressed(ord("N")) ||
-               keyboard_check_pressed(vk_escape)) {
-        crash_answer(false);
-    } else if (mouse_check_button_released(mb_left)) {
-        /* The words are drawn as buttons, so they are buttons. The rectangles
-           come from the Draw event, which is the only thing that knows how wide
-           they came out. Checked here rather than through the interface's own
-           event plumbing because this notice sits above all of it and is about
-           a run that has already ended. */
-        var _mx = display_mouse_x();
-        var _my = display_mouse_y();
-        if (_my >= global.crash_hit_y1 && _my <= global.crash_hit_y2) {
-            if (_mx >= global.crash_yes_x1 && _mx <= global.crash_yes_x2) {
-                crash_answer(true);
-            } else if (_mx >= global.crash_no_x1 && _mx <= global.crash_no_x2) {
-                crash_answer(false);
-            }
-        }
-    }
+    crash_prompt_step();
 }
 
 crash_notice_step();

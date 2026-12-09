@@ -116,15 +116,23 @@ function crash_init() {
        the way. Without this the line sat there for the rest of the session. */
     global.crash_notice_frames = 0;
 
-    /* Where the two answers were drawn last frame, so they can be clicked.
-       Filled in by the Draw event, because only the drawing knows how wide the
-       words came out. */
-    global.crash_yes_x1 = 0;
-    global.crash_yes_x2 = 0;
-    global.crash_no_x1  = 0;
-    global.crash_no_x2  = 0;
-    global.crash_hit_y1 = 0;
-    global.crash_hit_y2 = 0;
+    /* The buttons of the question on screen: labels, what each does, and
+       where each was drawn last frame ([x1, y1, x2, y2]) so it can be
+       clicked. The rectangles are filled in by crash_prompt_draw, because
+       only the drawing knows how wide the words came out. */
+    global.crash_buttons = [];
+    global.crash_actions = [];
+    global.crash_hits    = [];
+
+    /* The second line of the report sent last (its date and time), quoted
+       in the save-link message so the two can be matched up in the channel. */
+    global.crash_stamp = "";
+    /* Whether the report sent last said a crash save was written for it.
+       Only then is the player asked for one - an older crash save on disk
+       belongs to a different crash. */
+    global.crash_had_save = false;
+    /* The save-link post in flight, kept apart from the report's own. */
+    global.crash_link_request = -1;
 
     /* True while the handler is running. Building the report reads files,
        loads every save into a buffer and walks the net log - any of which can
@@ -213,14 +221,25 @@ function crash_report_text(_ex) {
             _out += "\nin " + string(_ex.script)
                     + " line " + string(_ex.line);
         }
+        /* longMessage repeats the message and the script around the one new
+           line (which event of which object). Only lines not already
+           written go in: the 1.2.6 pathfinder reports spent a sixth of
+           their Discord allowance saying the same thing three times. */
         if (variable_struct_exists(_ex, "longMessage")) {
-            _out += "\n" + string(_ex.longMessage);
+            var _long = crash_split_lines(string(_ex.longMessage));
+            for (var _l = 0; _l < array_length(_long); _l++) {
+                var _line = string_trim(_long[_l]);
+                if (_line != "" && string_pos(_line, _out) == 0) {
+                    _out += "\n" + _line;
+                }
+            }
         }
         if (variable_struct_exists(_ex, "stacktrace")) {
             _out += "\n\n--- stack ---";
             var _st = _ex.stacktrace;
             for (var _i = 0; _i < array_length(_st); _i++) {
-                _out += "\n" + string(_st[_i]);
+                /* gml_Script_ is on every frame and says nothing. */
+                _out += "\n" + string_replace(string(_st[_i]), "gml_Script_", "");
             }
         }
     } else {
@@ -232,6 +251,11 @@ function crash_report_text(_ex) {
        webhook takes the first CRASH_DISCORD_MAX characters and drops the rest,
        so the order of this function is the order of what survives. */
     _out += "\n\n--- state ---\n" + crash_state_block();
+
+    var _checks = crash_world_checks();
+    if (_checks != "") {
+        _out += "--- checks ---\n" + _checks;
+    }
 
     var _faults = fault_report();
     if (_faults != "") {
@@ -299,6 +323,163 @@ function crash_state_block() {
     }
 
     return _out;
+}
+
+/// Things in the world that should never be true, checked at the moment of
+/// the crash. Empty when all is well, so a healthy world costs the report
+/// nothing. Short on purpose: it sits above the faults, inside the part of
+/// the report Discord keeps.
+///
+/// Each check is one that a past crash needed and did not have. The 1.2.6
+/// pathfinder crash (walk cost index 5) was a height step of 5 between
+/// neighbouring tiles; the report could not say where it was, what was
+/// built near it or which digger made it.
+#macro CRASH_CHECK_SHOW 2
+
+function crash_world_checks() {
+    var _out = "";
+    var _game = global.fault_game;
+    if (_game == undefined) {
+        return "";
+    }
+
+    /* Neighbouring heights more than 4 apart. Freeserf's slope tables stop at
+       4, and neither the generator nor levelling should ever exceed it. */
+    try {
+        var _map = _game.get_map();
+        var _count = 0;
+        var _shown = 0;
+        var _tiles = _map.geom.tile_count;
+        for (var _p = 0; _p < _tiles; _p++) {
+            var _h = _map.get_height(_p);
+            for (var _d = Direction.right; _d <= Direction.down; _d++) {
+                var _q = _map.move(_p, _d);
+                var _step = abs(_h - _map.get_height(_q));
+                if (_step > 4) {
+                    _count += 1;
+                    if (_shown < CRASH_CHECK_SHOW) {
+                        _shown += 1;
+                        /* Capped: a crowded corner of the map must not push
+                           the faults out of the part Discord keeps. */
+                        var _line = "step " + string(_step) + " "
+                                    + crash_tile(_map, _p) + "/" + crash_tile(_map, _q)
+                                    + crash_near(_game, _map, _p);
+                        if (string_length(_line) > 240) {
+                            _line = string_copy(_line, 1, 237) + "...";
+                        }
+                        _out += _line + "\n";
+                    }
+                }
+            }
+        }
+        if (_count > _shown) {
+            _out += "(" + string(_count) + " steps > 4 in all)\n";
+        }
+    } catch (_e) {
+        _out += "(height check failed: " + string(_e.message) + ")\n";
+    }
+
+    /* Diggers digging for a site that no longer has them, and levelling
+       sites whose recorded digger is not digging for them. Either is the
+       bookkeeping that let a digger outlive his building before 1.2.7. */
+    try {
+        var _serfs = _game.serfs.objects;
+        var _bad = 0;
+        var _first = "";
+        for (var _i = 0; _i < array_length(_serfs); _i++) {
+            var _s = _serfs[_i];
+            if (_s == undefined || _s.state != SerfState.digging) {
+                continue;
+            }
+            /* Only diggers that recorded their site; older saves did not. */
+            var _site = _s.s[$ "digging_bld"];
+            if (_site != undefined && _site != 0 && _s.digging_site() == undefined) {
+                _bad += 1;
+                if (_first == "") {
+                    _first = " e.g. serf " + string(_i) + " site "
+                             + string(_s.s[$ "digging_bld"]);
+                }
+            }
+        }
+        if (_bad > 0) {
+            _out += string(_bad) + " digger(s) with no site" + _first + "\n";
+        }
+
+        var _blds = _game.buildings.objects;
+        _bad = 0;
+        _first = "";
+        for (var _j = 0; _j < array_length(_blds); _j++) {
+            var _b = _blds[_j];
+            if (_b == undefined || !_b.is_leveling() || !_b.holder) {
+                continue;
+            }
+            var _dg = _game.get_serf(_b.first_knight);
+            if (_dg == undefined || _dg.state != SerfState.digging) {
+                _bad += 1;
+                if (_first == "") {
+                    _first = " e.g. bld " + string(_j) + " holder serf "
+                             + string(_b.first_knight);
+                }
+            }
+        }
+        if (_bad > 0) {
+            _out += string(_bad) + " levelling site(s) without their digger"
+                    + _first + "\n";
+        }
+    } catch (_e2) {
+        _out += "(digger check failed: " + string(_e2.message) + ")\n";
+    }
+
+    return _out;
+}
+
+/// "(col,row)h" for a tile.
+function crash_tile(_map, _pos) {
+    return "(" + string(_map.pos_col(_pos)) + "," + string(_map.pos_row(_pos))
+           + ")h" + string(_map.get_height(_pos));
+}
+
+/// What could have changed the ground at _pos: large buildings and diggers
+/// within three tiles. One short clause each.
+function crash_near(_game, _map, _pos) {
+    var _out = "";
+    var _blds = _game.buildings.objects;
+    for (var _i = 0; _i < array_length(_blds); _i++) {
+        var _b = _blds[_i];
+        if (_b == undefined || crash_dist(_map, _b.pos, _pos) > 3) {
+            continue;
+        }
+        if (_map.get_obj(_b.pos) != MapObject.large_building &&
+            _map.get_obj(_b.pos) != MapObject.castle) {
+            continue;
+        }
+        _out += "; bld " + string(_i) + " t" + string(_b.get_type())
+                + " p" + string(_b.progress) + " lv" + string(_b.u)
+                + (_b.burning ? " burning" : "")
+                + (_b.holder ? " holder " + string(_b.first_knight) : "");
+    }
+    var _serfs = _game.serfs.objects;
+    for (var _j = 0; _j < array_length(_serfs); _j++) {
+        var _s = _serfs[_j];
+        if (_s == undefined || _s.get_type() != SerfType.digger ||
+            _s.pos < 0 || crash_dist(_map, _s.pos, _pos) > 3) {
+            continue;
+        }
+        _out += "; digger " + string(_j) + " st" + string(_s.state)
+                + " site " + string(_s.s[$ "digging_bld"])
+                + " tgt " + string(_s.s.digging_target_h);
+    }
+    return _out;
+}
+
+/// Hex distance between two tiles, wrapping round the map.
+function crash_dist(_map, _a, _b) {
+    var _dx = _map.dist_x(_a, _b);
+    var _dy = _map.dist_y(_a, _b);
+    if ((_dx >= 0) == (_dy >= 0)) {
+        return max(abs(_dx), abs(_dy));
+    }
+    return abs(_dx) + abs(_dy);
 }
 
 /// Write the world the crash happened in, next to the ordinary saves, and
@@ -475,10 +656,117 @@ function crash_check_previous() {
         return;
     }
 
-    global.crash_asking = true;
+    crash_ask("The game crashed last time. Send a report?",
+              ["[ YES ]", "[ NO ]"], ["send", "discard"]);
+}
+
+/// Put a question with buttons on screen. It stays until it is answered.
+function crash_ask(_text, _labels, _actions) {
+    global.crash_asking  = true;
+    global.crash_buttons = _labels;
+    global.crash_actions = _actions;
+    global.crash_hits    = [];
     /* Not crash_say: a question waits for an answer rather than timing out. */
     global.crash_notice_frames = 0;
-    global.crash_notice = "The game crashed last time. Send a report?";
+    global.crash_notice = _text;
+}
+
+/// One of the buttons was pressed (or its key).
+function crash_button(_action) {
+    switch (_action) {
+        case "send":     crash_answer(true);  break;
+        case "discard":  crash_answer(false); break;
+        case "show":     crash_show_save();   break;
+        case "paste":    crash_paste_link();  break;
+        case "no_link":
+            global.crash_asking = false;
+            crash_say("No problem. Thank you for the report.");
+            break;
+    }
+}
+
+/// Called once a frame from obj_game's Step while a question is up.
+function crash_prompt_step() {
+    var _prompt = (array_length(global.crash_actions) > 0) ?
+                  global.crash_actions[0] : "";
+    if (_prompt == "send") {
+        if (keyboard_check_pressed(ord("Y"))) {
+            crash_button("send");
+            return;
+        }
+        if (keyboard_check_pressed(ord("N")) ||
+            keyboard_check_pressed(vk_escape)) {
+            crash_button("discard");
+            return;
+        }
+    } else {
+        if (keyboard_check_pressed(vk_escape)) {
+            crash_button("no_link");
+            return;
+        }
+        /* Ctrl+V is what anybody does with a link in their clipboard. */
+        if (keyboard_check(vk_control) && keyboard_check_pressed(ord("V"))) {
+            crash_button("paste");
+            return;
+        }
+    }
+
+    /* The words are drawn as buttons, so they are buttons. Checked here
+       rather than through the interface's own event plumbing because this
+       notice sits above all of it and is about a run that has already ended. */
+    if (mouse_check_button_released(mb_left)) {
+        var _mx = display_mouse_x();
+        var _my = display_mouse_y();
+        for (var _i = 0; _i < array_length(global.crash_hits); _i++) {
+            var _r = global.crash_hits[_i];
+            if (_mx >= _r[0] && _mx <= _r[2] && _my >= _r[1] && _my <= _r[3]) {
+                crash_button(global.crash_actions[_i]);
+                return;
+            }
+        }
+    }
+}
+
+/// Draw the notice and, while it is a question, its buttons. Called from
+/// obj_game's Draw. The buttons follow the text on the same line when they
+/// fit, and go on the line under it when they do not.
+function crash_prompt_draw() {
+    draw_set_colour(c_black);
+    draw_text_ext(5, 5, global.crash_notice, NET_TEXT_LINE, NET_TEXT_WIDTH);
+    draw_set_colour(c_yellow);
+    draw_text_ext(4, 4, global.crash_notice, NET_TEXT_LINE, NET_TEXT_WIDTH);
+    draw_set_colour(c_white);
+
+    if (!global.crash_asking) {
+        return;
+    }
+
+    var _gap = string_width("  ");
+    var _width = 0;
+    for (var _i = 0; _i < array_length(global.crash_buttons); _i++) {
+        _width += string_width(global.crash_buttons[_i]) + _gap;
+    }
+
+    var _text_w = string_width(global.crash_notice);
+    var _x = 4 + _text_w + _gap;
+    var _y = 4;
+    if (_text_w > NET_TEXT_WIDTH || _x + _width > NET_TEXT_WIDTH) {
+        _x = 4;
+        _y = 4 + string_height_ext(global.crash_notice, NET_TEXT_LINE,
+                                   NET_TEXT_WIDTH) + 4;
+    }
+
+    global.crash_hits = [];
+    for (var _j = 0; _j < array_length(global.crash_buttons); _j++) {
+        var _label = global.crash_buttons[_j];
+        var _w = string_width(_label);
+        array_push(global.crash_hits, [_x, _y, _x + _w, _y + string_height(_label)]);
+        draw_set_colour(c_black);
+        draw_text(_x + 1, _y + 1, _label);
+        draw_set_colour(c_white);
+        draw_text(_x, _y, _label);
+        _x += _w + _gap;
+    }
 }
 
 function crash_read_report() {
@@ -553,6 +841,12 @@ function crash_send() {
         return;
     }
 
+    var _lines = crash_split_lines(global.crash_pending);
+    global.crash_stamp = (array_length(_lines) > 1) ? _lines[1] : "";
+    global.crash_had_save =
+        string_pos("crash save: " + CRASH_SAVE_PATH, global.crash_pending) > 0 &&
+        file_exists(CRASH_SAVE_PATH);
+
     /* json_stringify does the escaping. Building this string by hand would
        fall over on the first save called Bob"s Game, and a stack trace is full
        of backslashes. */
@@ -611,9 +905,105 @@ function crash_discard() {
     }
 }
 
+// ----------------------------------------------- the save, if they will
+
+/// A crash that only happens in one particular game can often only be found
+/// in that game, and the report cannot carry it: a save is megabytes and a
+/// webhook takes eight, and it is somebody's game, not ours to post.
+///
+/// So the player is asked, after the report has gone, whether they will put
+/// the crash save somewhere themselves (Google Drive, Dropbox, anywhere that
+/// gives a link) and paste the link back. The game never uploads the file and
+/// never sends a link the player did not paste. Asked once per crash, and
+/// only when that crash wrote a save.
+function crash_ask_for_save() {
+    crash_ask("Report sent, thank you. Would you share the game it crashed in?"
+              + " Upload the crash save to Google Drive (or similar), share it"
+              + " as 'anyone with the link', copy the link, then press PASTE"
+              + " LINK.",
+              ["[ SHOW FILE ]", "[ PASTE LINK ]", "[ NO THANKS ]"],
+              ["show", "paste", "no_link"]);
+}
+
+/// Where the crash save is, as the player's file manager knows it.
+function crash_save_full_path() {
+    return game_save_id + CRASH_SAVE_PATH;
+}
+
+/// Open the folder the crash save is in, with it selected where the system
+/// can do that. The question stays up: they still have to come back with
+/// the link.
+function crash_show_save() {
+    var _path = crash_save_full_path();
+    if (!file_exists(CRASH_SAVE_PATH)) {
+        crash_ask("The crash save is not there any more (" + _path + ").",
+                  ["[ OK ]"], ["no_link"]);
+        return;
+    }
+    if (os_type == os_windows) {
+        execute_shell_simple("explorer.exe",
+                             "/select,\"" + string_replace_all(_path, "/", "\\") + "\"");
+    } else {
+        url_open("file://" + game_save_id);
+    }
+    show_debug_message("crash: showing " + _path);
+}
+
+/// Take a link from the clipboard and send it on, tagged with the report it
+/// belongs to. Only a single http(s) link goes: anything else in the
+/// clipboard - a password, an address, a paragraph - stays where it is.
+function crash_paste_link() {
+    var _link = "";
+    if (clipboard_has_text()) {
+        _link = string_trim(clipboard_get_text());
+    }
+
+    var _ok = string_length(_link) > 10 && string_length(_link) < 600 &&
+              (string_pos("https://", _link) == 1 ||
+               string_pos("http://", _link) == 1) &&
+              string_pos(" ", _link) == 0 && string_pos("\n", _link) == 0;
+    if (!_ok) {
+        global.crash_notice = "The clipboard does not hold a link yet. Upload"
+            + " the crash save, copy its share link, then press PASTE LINK.";
+        return;
+    }
+
+    var _headers = ds_map_create();
+    ds_map_add(_headers, "Content-Type", "application/json");
+    ds_map_add(_headers, "User-Agent",
+               "SettlersGM/" + string(game_version()) + " (crash reporter)");
+    var _body = {
+        content: "**SettlersGM crash save - " + game_version() + "**\n"
+                 + "for the report of " + global.crash_stamp + "\n"
+                 + _link
+    };
+    global.crash_link_request = http_request(CRASH_REPORT_URL, "POST", _headers,
+                                             json_stringify(_body));
+    ds_map_destroy(_headers);
+
+    global.crash_asking = false;
+    crash_say("Sending the link...");
+}
+
 /// From obj_game's Async HTTP event. A failure is not worth troubling the
 /// player with, but the file stays put so the next launch can try again.
 function crash_handle_async(_async) {
+    if (global.crash_link_request >= 0 &&
+        _async[? "id"] == global.crash_link_request) {
+        global.crash_link_request = -1;
+        var _http = _async[? "http_status"];
+        if (_async[? "status"] == 0 && _http >= 200 && _http < 300) {
+            crash_say("Link sent. Thank you - that really helps.");
+        } else {
+            /* Asked again, so the link is not lost: it is still in their
+               clipboard and one press sends it. */
+            crash_ask("The link could not be sent (" + string(_http)
+                      + "). Try again?",
+                      ["[ PASTE LINK ]", "[ NO THANKS ]"], ["paste", "no_link"]);
+        }
+        return true;
+    }
+
     if (global.crash_request < 0) {
         return false;
     }
@@ -638,8 +1028,12 @@ function crash_handle_async(_async) {
        end having liked it. Anything outside the 2xx range is a refusal. */
     if (_status == 0 && _http >= 200 && _http < 300) {
         show_debug_message("crash: report sent");
-        crash_say("Crash report sent. Thank you.");
         crash_discard();
+        if (global.crash_had_save) {
+            crash_ask_for_save();
+        } else {
+            crash_say("Crash report sent. Thank you.");
+        }
     } else if (_status == 0) {
         crash_say("The report was refused (HTTP " + string(_http)
                   + "). Kept for next time.");

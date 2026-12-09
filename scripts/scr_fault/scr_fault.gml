@@ -69,11 +69,20 @@ function fault_note(_site, _detail) {
         }
     }
 
+    var _now = -1;
+    if (global.fault_game != undefined) {
+        _now = global.fault_game.get_tick();
+    }
+
     if (_seen < 0) {
-        array_push(global.fault_sites, { site: _site, count: 1 });
+        array_push(global.fault_sites, { site: _site, count: 1,
+                                         first_tick: _now, last_tick: _now,
+                                         detail: string(_detail) });
         show_debug_message("fault: " + string(_site) + " - " + string(_detail));
     } else {
         global.fault_sites[_seen].count += 1;
+        global.fault_sites[_seen].last_tick = _now;
+        global.fault_sites[_seen].detail = string(_detail);
         /* Powers of two after the first, so a fault that happens every frame
            leaves a trail of how bad it got without being the whole log. */
         var _count = global.fault_sites[_seen].count;
@@ -113,8 +122,23 @@ function fault_summary() {
            string(array_length(global.fault_sites)) + " places";
 }
 
-/// The block the crash report carries: every site with its count, then the last
-/// FAULT_KEEP in the order they happened.
+/// A site seen this often is a steady drip, not an event: it gets its one
+/// summary line and stays out of the in-order list.
+#macro FAULT_FREQUENT 8
+
+/// How much of one fault's detail the report carries.
+#macro FAULT_DETAIL_MAX 110
+
+/// The block the crash report carries. Every site once, RAREST FIRST, with
+/// its tick range and latest detail; then the recent faults in order, leaving
+/// out the frequent ones already summarised.
+///
+/// It used to be every site in the order first seen, then the last
+/// FAULT_KEEP in order. In the 1.2.6 pathfinder reports the last twelve were
+/// all one harmless viewport mask fault, so the rare entries - the ones that
+/// tell the story - had been pushed out, and Discord's length limit cut the
+/// rest. A fault seen once is almost always worth more than one seen sixty
+/// times.
 function fault_report() {
     if (global.fault_total == 0) {
         return "";
@@ -122,21 +146,51 @@ function fault_report() {
 
     var _out = fault_summary() + "\n";
 
-    var _n = array_length(global.fault_sites);
-    for (var _i = 0; _i < _n; _i++) {
-        _out += "  " + string(global.fault_sites[_i].count) + "x  " +
-                string(global.fault_sites[_i].site) + "\n";
+    var _sites = array_create(array_length(global.fault_sites));
+    array_copy(_sites, 0, global.fault_sites, 0, array_length(_sites));
+    array_sort(_sites, function(_a, _b) { return _a.count - _b.count; });
+
+    for (var _i = 0; _i < array_length(_sites); _i++) {
+        var _f = _sites[_i];
+        var _ticks = string(_f[$ "first_tick"]);
+        if (_f.count > 1) {
+            _ticks += "-" + string(_f[$ "last_tick"]);
+        }
+        _out += "  " + string(_f.count) + "x " + string(_f.site) + " @" + _ticks
+                + " " + fault_clip(_f[$ "detail"]) + "\n";
     }
 
-    var _m = array_length(global.fault_recent);
-    if (_m > 0) {
-        _out += "last " + string(_m) + ", in order:\n";
-        for (var _j = 0; _j < _m; _j++) {
-            var _f = global.fault_recent[_j];
-            _out += "  tick " + string(_f.tick) + "  " + string(_f.site) +
-                    " - " + string(_f.detail) + "\n";
+    var _rare = [];
+    for (var _j = 0; _j < array_length(global.fault_recent); _j++) {
+        var _r = global.fault_recent[_j];
+        if (fault_site_count(_r.site) < FAULT_FREQUENT) {
+            array_push(_rare, _r);
+        }
+    }
+    if (array_length(_rare) > 1) {
+        _out += "recent, in order:\n";
+        for (var _k = 0; _k < array_length(_rare); _k++) {
+            _out += "  tick " + string(_rare[_k].tick) + " " + string(_rare[_k].site)
+                    + " " + fault_clip(_rare[_k].detail) + "\n";
         }
     }
 
     return _out;
+}
+
+function fault_site_count(_site) {
+    for (var _i = 0; _i < array_length(global.fault_sites); _i++) {
+        if (global.fault_sites[_i].site == _site) {
+            return global.fault_sites[_i].count;
+        }
+    }
+    return 0;
+}
+
+function fault_clip(_detail) {
+    var _text = string(_detail);
+    if (string_length(_text) > FAULT_DETAIL_MAX) {
+        _text = string_copy(_text, 1, FAULT_DETAIL_MAX - 3) + "...";
+    }
+    return _text;
 }
