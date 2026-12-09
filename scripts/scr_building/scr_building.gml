@@ -6,8 +6,11 @@
 // Notes on the port:
 //  - Building.stock is an array of BUILDING_MAX_STOCK structs
 //    {type, prio, available, requested, maximum} (C++ Building::Stock).
-//  - The C++ union u {tick, level} is a single field `u`; get_tick/set_tick
-//    and get_level/set_level all read/write that same field.
+//  - The C++ union u {tick, level} is split: `u` is only the levelling
+//    height (get_level/set_level), and the burning clock is `burn_tick`
+//    (get_tick/set_tick). Sharing one field let a burning site's clock be
+//    read as a target height. Saves from before the split are mended in
+//    savegame_split_building_ticks.
 //  - inventory is an Inventory struct or undefined (C++ nullptr).
 
 // Max number of different types of resources accepted by buildings.
@@ -216,7 +219,14 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
     /* Whether the owner has been told about the attack wave now on its way.
        See take_attack_warning. Not in the C++: saved with the rest. */
     attack_warned = false;
-    u = 0;  /* union { tick; level; } */
+    u = 0;          /* levelling height (was union { tick; level; }) */
+    burn_tick = 0;  /* tick the burning clock last ran, see update() */
+    /* The serf this building's holder request was granted to (digger,
+       builder or worker), 0 when none is on the way. requested_serf_reached
+       takes in only that serf, so no second digger can arrive and dig
+       unrecorded - see the note there. 0 also for requests made before
+       1.2.7 saves, which are taken on trust. */
+    requested_serf = 0;
     inventory = undefined;
 
     stock = array_create(BUILDING_MAX_STOCK, undefined);
@@ -300,8 +310,10 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
     static is_done = function() {
         return !constructing;
     };
+    /* A burning site is not levelling any more: its digger has been sent
+       away and the ground stays as far as he got. */
     static is_leveling = function() {
-        return (!is_done() && progress == 0);
+        return (!is_done() && progress == 0 && !burning);
     };
     static get_progress = function() {
         return progress;
@@ -369,9 +381,11 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
     static has_serf = function() {
         return holder;
     };
-    /* Building has succesfully requested a serf. */
-    static serf_request_granted = function() {
+    /* Building has succesfully requested a serf. _serf is the one called
+       out for it. */
+    static serf_request_granted = function(_serf) {
         serf_requested = true;
+        requested_serf = _serf.get_index();
     };
     /* Building has requested a serf but none was available. */
     static clear_serf_request_failure = function() {
@@ -397,10 +411,10 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
     };
 
     static get_tick = function() {
-        return u;
+        return burn_tick;
     };
     static set_tick = function(_tick) {
-        u = _tick;
+        burn_tick = _tick;
     };
 
     static get_knight_count = function() {
@@ -1012,7 +1026,7 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
 
         var _serf_index = first_knight;
         burning_counter = 2047;
-        u = game.get_tick();
+        burn_tick = game.get_tick();
 
         var _player = game.get_player(owner);
         _player.building_demolished(self);
@@ -1087,8 +1101,8 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
     /// is update_() in GML.
     static update = function(_tick) {
         if (burning) {
-            var _delta = (_tick - u) & 0xFFFF;
-            u = _tick;
+            var _delta = (_tick - burn_tick) & 0xFFFF;
+            burn_tick = _tick;
             if (burning_counter >= _delta) {
                 burning_counter -= _delta;
             } else {
@@ -1099,20 +1113,69 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
         }
     };
 
-    static requested_serf_lost = function() {
-        if (serf_requested) {
-            serf_requested = false;
-        } else if (!has_inventory()) {
-            decrease_requested_for_stock(0);
+    /* Freeserf had one requested_serf_lost for both kinds of request: it
+       cancelled the holder request if one was pending and otherwise took a
+       knight off stock[0].requested. Any serf lost on the way in went
+       through it - a knight was taken off once there and again by
+       knight_drop_dest, a stray serf heading for a rebuilt site cancelled
+       the new building's digger request. The knight count then ran below
+       the knights really coming (building.knight_requested.underflow), and
+       a digger whose request had been cancelled arrived unrecorded: holder
+       was set but first_knight was not, so burning the site never told him
+       and he kept digging (the 1.2.6 pathfinder crash on a height step of
+       5). Now each kind has its own call and each only undoes what that
+       serf was booked for. */
+
+    /// The holder request granted to _serf will not arrive.
+    static holder_request_lost = function(_serf) {
+        if (!serf_requested) {
+            return;
+        }
+        /* requested_serf 0: a request from a save made before it was
+           recorded, so whoever is lost may well be the one. */
+        if (requested_serf != 0 && requested_serf != _serf.get_index()) {
+            return;
+        }
+        serf_requested = false;
+        requested_serf = 0;
+    };
+
+    /// A knight booked for this garrison (knight_request_granted) will not
+    /// arrive. Only knight_drop_dest calls this, and only for a knight whose
+    /// booking it has just cleared, so each booking is handed back once.
+    static knight_request_lost = function() {
+        stock[0].requested -= 1;
+        if (stock[0].requested < 0) {
+            fault_note("building.knight_requested.lost_underflow",
+                       "building " + string(get_index()));
+            stock[0].requested = 0;
         }
     };
 
+    /// _serf has walked up to the door. Returns false when this building
+    /// was not expecting him, and he must not go in.
     static requested_serf_reached = function(_serf) {
-        holder = true;
-        if (serf_requested) {
-            first_knight = _serf.get_index();
+        if (is_done() && is_military()) {
+            /* A knight for the garrison: counted in stock[0], listed in
+               first_knight once he is through the door. */
+            holder = true;
+            return true;
         }
+        var _index = _serf.get_index();
+        if (!serf_requested ||
+            (requested_serf != 0 && requested_serf != _index)) {
+            /* Not the serf this building sent for. Taking him in would make
+               him a second holder that nothing here records. */
+            fault_note("building.unrequested_serf",
+                       "building " + string(get_index()) + " serf " +
+                       string(_index));
+            return false;
+        }
+        holder = true;
+        first_knight = _index;
         serf_requested = false;
+        requested_serf = 0;
+        return true;
     };
 
     static knight_request_granted = function() {

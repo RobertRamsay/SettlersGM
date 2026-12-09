@@ -553,6 +553,7 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
         digging_target_h: 0,                        /* C */
         digging_dig_pos: 0,                         /* D */
         digging_substate: 0,                        /* E */
+        digging_bld: 0,         /* not in the C++: the site he digs for */
 
         building_mode: 0,                           /* B */
         building_bld_index: 0,                      /* C */
@@ -1285,10 +1286,13 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
             } else if (s.walking_dir1 == -1) {
                 /* Likewise the building he was sent to. */
                 var _flag2 = game.get_flag(s.walking_dest);
-                if (_flag2 != undefined && _flag2.has_building() &&
+                if (serf_is_knight(self)) {
+                    /* His garrison booking, if any, is handed back once. */
+                    knight_drop_dest(self);
+                } else if (_flag2 != undefined && _flag2.has_building() &&
                     _flag2.get_building().get_owner() == get_owner()) {
                     /* Not if it was captured: its books are the new owner's. */
-                    _flag2.get_building().requested_serf_lost();
+                    _flag2.get_building().holder_request_lost(self);
                 }
             }
 
@@ -1661,8 +1665,11 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
             /* Captured while he walked counts as gone too: knight_occupy()
                wiped his booking, and walking in would put him in an enemy
                building and take his arrival off the new owner's count. */
+            /* And a serf the building did not send for (see
+               Building.requested_serf_reached) is turned away the same way. */
             if (_building == undefined || _building.is_burning() ||
-                _building.get_owner() != get_owner()) {
+                _building.get_owner() != get_owner() ||
+                !_building.requested_serf_reached(self)) {
                 fault_note("serf.walking.no_building_at_dest",
                            "serf " + string(get_index()) +
                            " at " + string(pos) +
@@ -1672,7 +1679,6 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
                 counter = 0;
                 return;
             }
-            _building.requested_serf_reached(self);
 
             /* A knight never waits at the door - see knight_enters_freely. */
             if (_map.blocked_for(self, _map.move_up_left(pos)) &&
@@ -1870,10 +1876,12 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
                 /* As in set_lost_state: the destination failing is often
                    the flag, road or building having gone. */
                 var _flag = game.get_flag(s.walking_dest);
-                if (_flag != undefined && _flag.has_building() &&
+                if (serf_is_knight(self)) {
+                    knight_drop_dest(self);
+                } else if (_flag != undefined && _flag.has_building() &&
                     _flag.get_building().get_owner() == get_owner()) {
                     /* Not if it was captured: its books are the new owner's. */
-                    _flag.get_building().requested_serf_lost();
+                    _flag.get_building().holder_request_lost(self);
                 }
             } else if (s.walking_dir1 != 6) {
                 var _flag2 = game.get_flag(s.walking_dest);
@@ -2058,6 +2066,7 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
                         var _building_dg = game.get_building_at_pos(pos);
                         s.digging_dig_pos = 6;
                         s.digging_target_h = _building_dg.get_level();
+                        s.digging_bld = _building_dg.get_index();
                         s.digging_substate = 1;
                     }
                     break;
@@ -2389,6 +2398,11 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
                                 return;
                             }
 
+                            /* He is counted in now; the booking he carried
+                               is used up. Left set, a later knight_drop_dest
+                               (lost or killed after being sent out again)
+                               took him off this garrison a second time. */
+                            knight_dest_building = 0;
                             _building_kn.requested_knight_arrived();
 
                             var _next_state = -1;
@@ -2506,8 +2520,39 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
         leave_building(0);
     };
 
+    /// The building this digger is levelling for, or undefined if he should
+    /// not be digging any more: the site is gone, burning, finished
+    /// levelling, or no longer records him as its digger. Burning a site
+    /// tells its digger through first_knight; this catches any digger that
+    /// was not told, so none can go on reshaping ground that a new building
+    /// next door has already levelled against.
+    static digging_site = function() {
+        var _index = s[$ "digging_bld"];
+        if (_index == undefined || _index == 0) {
+            /* Started before 1.2.7 saved the site: the building on the tile
+               he went in at, as Freeserf did. */
+            return game.get_building(game.get_map().get_obj_index(pos));
+        }
+        var _building = game.get_building(_index);
+        if (_building == undefined || !_building.is_leveling() ||
+            _building.get_first_knight() != get_index()) {
+            return undefined;
+        }
+        return _building;
+    };
+
     static handle_serf_digging_state = function() {
         var _h_diff = global.serf_digging_h_diff;
+
+        if (s[$ "digging_bld"] != undefined && s.digging_bld != 0 &&
+            digging_site() == undefined) {
+            fault_note("serf.digging.site_gone",
+                       "serf " + string(get_index()) + " site "
+                       + string(s.digging_bld) + " at " + string(pos));
+            s.digging_bld = 0;
+            castle_deleted(-1, false);
+            return;
+        }
 
         var _delta = (game.get_tick() - tick) & 0xFFFF;
         tick = game.get_tick();
@@ -2592,7 +2637,9 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
                     _h += 1;
                     sim_log("serf: substate 1: change height up.");
                 }
-                _map.set_height(pos, _h);
+                _map.set_height(pos, _h, "digger " + string(index) + " target "
+                                + string(s.digging_target_h) + " state "
+                                + string(state));
 
                 if (s.digging_dig_pos == 0) {
                     s.digging_substate = 1;
@@ -2657,9 +2704,11 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
 
                 if (s.digging_h_index < 0) {
                     /* Done digging */
-                    var _building =
-                        game.get_building(game.get_map().get_obj_index(pos));
-                    _building.done_leveling();
+                    var _building = digging_site();
+                    s.digging_bld = 0;
+                    if (_building != undefined) {
+                        _building.done_leveling();
+                    }
                     set_state(SerfState.ready_to_leave);
                     s.leaving_building_dest = 0;
                     s.leaving_building_field_B = -2;

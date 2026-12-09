@@ -1791,11 +1791,11 @@ function Viewport(_interface, _map) : GuiObject() constructor {
         /* Freeserf drains the burning counter here as well as in
            update_buildings(), and its own TODO said so. Draw code must not touch
            the simulation in a lockstep game: burning_counter decides the tick on
-           which the building is deleted, and Building.u is hashed - so a fire
+           which the building is deleted, and Building.burn_tick is hashed - so a fire
            you happened to be looking at would burn out sooner than the same fire
            on the other machine.
 
-           Removing it costs nothing even offline. update_buildings sets u = tick
+           Removing it costs nothing even offline. update_buildings sets burn_tick = tick
            for every burning building every tick, so by the time this runs the
            delta is always zero and both of the writes were no-ops. */
         if (_building.get_burning_counter() > 0) {

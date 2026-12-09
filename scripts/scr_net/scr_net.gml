@@ -1754,6 +1754,7 @@ function net_hash_parts(_game) {
         _h = net_hash_fold(_h, _b.progress);
         _h = net_hash_fold(_h, _b.owner);
         _h = net_hash_fold(_h, _b.u);
+        _h = net_hash_fold(_h, _b.burn_tick);
         _h = net_hash_fold(_h, _b.first_knight);
         _h = net_hash_fold(_h, net_bit(_b.constructing));
         _h = net_hash_fold(_h, net_bit(_b.holder));
@@ -2075,6 +2076,7 @@ function net_building_digests(_game) {
         _h = net_hash_fold(_h, _b.progress);
         _h = net_hash_fold(_h, _b.owner);
         _h = net_hash_fold(_h, _b.u);
+        _h = net_hash_fold(_h, _b.burn_tick);
         _h = net_hash_fold(_h, _b.first_knight);
         _h = net_hash_fold(_h, net_bit(_b.constructing));
         _h = net_hash_fold(_h, net_bit(_b.holder));
@@ -2196,6 +2198,7 @@ function net_building_line(_game, _i) {
                 " pos=" + string(_b.pos) +
                 " progress=" + string(_b.progress) +
                 " u=" + string(_b.u) +
+                " burn_tick=" + string(_b.burn_tick) +
                 " constructing=" + string(net_bit(_b.constructing)) +
                 " holder=" + string(net_bit(_b.holder)) +
                 " active=" + string(net_bit(_b.active)) +

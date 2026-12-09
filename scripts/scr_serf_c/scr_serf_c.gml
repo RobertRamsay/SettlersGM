@@ -908,7 +908,7 @@ function knight_drop_dest(_serf) {
       _building.is_burning()) {
     return;
   }
-  _building.requested_serf_lost();
+  _building.knight_request_lost();
 }
 
 /// Called from Serf.go_out_from_building for a knight turned out of a

@@ -365,6 +365,8 @@ function savegame_decode_game(_data, _repair = true) {
         return undefined;
     }
 
+    savegame_split_building_ticks(_game);
+
     /* Everything below here MENDS the loaded game rather than restoring it.
        See the note on this function for why the self test asks for it to be
        skipped. */
@@ -481,6 +483,20 @@ function savegame_sever_knight_link(_b, _prev) {
         return;
     }
     _prev.set_next(0);
+}
+
+/// Saves from before 1.2.7 kept a burning building's clock in u, which is
+/// now only the levelling height; the clock has its own burn_tick. This is
+/// restoring what the save meant rather than mending it, so it runs even
+/// when the repairs below are skipped.
+function savegame_split_building_ticks(_game) {
+    var _buildings = _game.buildings.objects;
+    for (var _i = 0; _i < array_length(_buildings); _i++) {
+        var _b = _buildings[_i];
+        if (_b != undefined && _b.is_burning() && _b.burn_tick == 0) {
+            _b.burn_tick = _b.u;
+        }
+    }
 }
 
 function savegame_audit_garrisons(_game) {

@@ -52,16 +52,25 @@ function pathfinder_heuristic_cost(_map, _start, _end) {
     }
 
     if (_dist > 0) {
-        return _dist * global.pathfinder_walk_cost[_h_diff div _dist];
+        return _dist * pathfinder_slope_cost(_h_diff div _dist);
     }
     return 0;
+}
+
+/// Walk cost for a height step. Freeserf indexes walk_cost[] with the raw
+/// difference, assuming neighbours never differ by more than 4; real maps
+/// can (a 5-step crashed the AI's road search in 1.2.6), and C++ just read
+/// past the array. Anything steeper costs the same as the steepest entry.
+function pathfinder_slope_cost(_h_diff) {
+    var _table = global.pathfinder_walk_cost;
+    return _table[min(_h_diff, array_length(_table) - 1)];
 }
 
 /// actual_cost(map, pos, dir)
 function pathfinder_actual_cost(_map, _pos, _dir) {
     var _other_pos = _map.move(_pos, _dir);
     var _h_diff = abs(_map.get_height(_pos) - _map.get_height(_other_pos));
-    return global.pathfinder_walk_cost[_h_diff];
+    return pathfinder_slope_cost(_h_diff);
 }
 
 // ---------------------------------------------------------------------------

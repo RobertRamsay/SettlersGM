@@ -922,8 +922,28 @@ function Map(_geom) constructor {
     };
 
     /* Change the height of a map position. */
-    static set_height = function(_pos, _height) {
+    static set_height = function(_pos, _height, _why = "") {
+        var _old = height[_pos];
         height[_pos] = _height;
+
+        /* Generated maps and the levelling rules keep every pair of
+           neighbours within 4 of each other (checked by simulating 2000
+           generated maps and thousands of concurrent levellings), and
+           Freeserf's slope tables are sized for that. Two 1.2.6 crash
+           reports still showed a step of 5 on a live map, from a source not
+           yet found, so note any step this change creates - the fault list
+           in the next report then says which tile, which heights and who
+           dug it. */
+        for (var _d = Direction.right; _d <= Direction.up; _d++) {
+            var _n = move(_pos, _d);
+            if (abs(_height - height[_n]) > 4) {
+                fault_note("map.height_step",
+                           "pos " + string(_pos) + " " + string(_old) + "->"
+                           + string(_height) + ", pos " + string(_n) + " at "
+                           + string(height[_n]) + " " + _why);
+                break;
+            }
+        }
 
         /* The minimap shades a tile by comparing heights, so this invalidates
            its colours. Levelling ground for a building is the only thing that

@@ -670,7 +670,7 @@ function Game() constructor {
                         _mode = 6;
                     } else {
                         var _dest_bld = _flag.get_game().flags.get(_data.dest_index).get_building();
-                        _dest_bld.serf_request_granted();
+                        _dest_bld.serf_request_granted(_serf);
                         _mode = -1;
                     }
 
@@ -771,7 +771,7 @@ function Game() constructor {
                     if (_building == undefined) {
                         return false;
                     }
-                    _building.serf_request_granted();
+                    _building.serf_request_granted(_serf);
                     _mode = -1;
                 }
 
@@ -2193,9 +2193,9 @@ function Game() constructor {
 
         /* Level land in hexagon below castle */
         var _h = get_leveling_height(_pos);
-        map.set_height(_pos, _h);
+        map.set_height(_pos, _h, "castle");
         for (var _d = Direction.right; _d <= Direction.up; _d++) {
-            map.set_height(map.move(_pos, _d), _h);
+            map.set_height(map.move(_pos, _d), _h, "castle");
         }
 
         update_land_ownership(_pos);
