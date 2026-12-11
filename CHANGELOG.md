@@ -7,6 +7,57 @@ Entries up to 1.2.0 are rebuilt from the git history. Those commit messages
 are short, so the early notes are summaries, and the odd change may sit one
 release out from where it really shipped.
 
+## 1.2.8
+
+- **Fixed: serfs circling a warehouse and jamming the roads.** 1.2.7 made
+  buildings turn away serfs they had not sent for, and warehouses got that
+  check too. But most serfs walk into a warehouse unasked: lost serfs,
+  transporters from a removed road, workers from a pulled-down building. They
+  were refused, wandered off, found the same warehouse and were refused again.
+  A warehouse now takes in all of its owner's serfs, as the original does.
+- **Fixed: the strength graphs all showed the same line.** Territory,
+  buildings and military strength all drew the overall score. Each graph now
+  shows its own values.
+- **Fixed: building counts of 10 or more.** The "+3 under construction" mark
+  covered the second digit, so 33 guardhouses read as "3+3". It now sits after
+  the whole number.
+- **Fixed: the strong/weak knight setting was ignored in attacks.** A building
+  sent out whichever knight came last in its list, not the one picked for the
+  attack, so attackers looked random. It now sends the chosen knights, and
+  picks the strongest (or weakest) across all the buildings taking part
+  instead of emptying the nearest one first.
+- **Fixed: the exchange button could put a weaker knight in place of a
+  stronger one.** While an exchange was running, a knight coming home from a
+  fight could walk into the gap meant for a stronger knight. During an
+  exchange those knights now go to the castle.
+- **Fixed: woodcutters and stonecutters that stopped working.** The map could
+  still show a serf standing on a tile after he had left it, and a worker
+  waiting for that tile to clear - at his door, his flag or a stone - waited
+  for ever. Those waits now clear the stale entry first.
+- **The knight bar arms waiting serfs.** When the bar calls for a knight, an
+  idle serf already in a stock with a sword and shield is armed first. Before,
+  only newborn serfs became knights, so serfs and weapons piled up side by
+  side until you pressed the train buttons.
+- **Swords and shields share a transport priority.** While they sit next to
+  each other in the transport list (the default), neither goes first: the one
+  you have fewer of in stock is carried. Move them apart in the list for the
+  old strict order.
+- **Mines reach further.** A mine now digs about four rings of ground around
+  it instead of three, so you no longer need a second mine beside it to reach
+  the rest of a deposit.
+- **Computer opponents build working settlements.** They keep at most four
+  building sites open at once instead of spreading their planks and stone over
+  a dozen. They put flags along their roads, set the tool maker's priorities
+  themselves, build the quarry straight after the sawmill, and add fishermen
+  where there are fish.
+- **Each opponent plays to their portrait.** How often they attack, whether
+  they send their strongest or weakest knights, and which of your buildings
+  they like to go for now depend on the character, using the original
+  game's values for each portrait.
+- **Campaign opponents attack.** They now attack and build towers on their
+  front line in the missions too, not only in custom games. The missions are
+  harder for it.
+
 ## 1.2.7
 
 - **Fixed: a crash while the computer player was planning a road.** Where two
