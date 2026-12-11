@@ -652,15 +652,45 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
     static call_attacker_out = function(_knight_index) {
         stock[0].available -= 1;
 
-        /* Unlink knight from list. */
-        var _first_serf = game.get_serf(first_knight);
-        var _def_serf = _first_serf.extract_last_knight_from_list();
+        /* Unlink the SELECTED knight, preserving the order of the others.
 
-        if (_def_serf.get_index() == first_knight) {
-            first_knight = 0;
+           This used to ignore _knight_index and take the last knight in the
+           list (the old Freeserf code, since fixed upstream), so the
+           strongest/weakest choice Player.start_attack makes was thrown away
+           and attackers came out in whatever order they had arrived - which
+           players read as "random". Current Freeserf unlinks the one asked
+           for; so does this. */
+        var _knight = game.get_serf(_knight_index);
+        if (_knight == undefined) {
+            /* Not in the list any more: fall back to the old behaviour rather
+               than lose the attack. */
+            fault_note("building.call_attacker_out.missing",
+                       "building " + string(get_index()) +
+                       " serf " + string(_knight_index));
+            var _first_serf = game.get_serf(first_knight);
+            var _def_serf = _first_serf.extract_last_knight_from_list();
+            if (_def_serf.get_index() == first_knight) {
+                first_knight = 0;
+            }
+            return _def_serf;
         }
 
-        return _def_serf;
+        if (first_knight == _knight_index) {
+            first_knight = _knight.get_next();
+        } else {
+            var _prev = game.get_serf(first_knight);
+            while (_prev != undefined && _prev.get_next() != _knight_index) {
+                _prev = (_prev.get_next() == 0) ? undefined
+                                                : game.get_serf(_prev.get_next());
+            }
+            if (_prev != undefined) {
+                _prev.set_next(_knight.get_next());
+            }
+        }
+        /* He is out of the list: his own link must not keep pointing into it. */
+        _knight.set_next(0);
+
+        return _knight;
     };
 
     static military_gold_count = function() {
@@ -1162,6 +1192,21 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
             return true;
         }
         var _index = _serf.get_index();
+        if (is_done() && has_inventory()) {
+            /* A warehouse takes in every serf of its owner: most come home
+               unasked (lost, freed from a road or a pulled-down building)
+               and walk in through here. 1.2.7 turned those away, so they
+               went lost, found the same warehouse again and circled it for
+               ever. Only the warehouse's own requested holder is recorded. */
+            if (serf_requested &&
+                (requested_serf == 0 || requested_serf == _index)) {
+                holder = true;
+                first_knight = _index;
+                serf_requested = false;
+                requested_serf = 0;
+            }
+            return true;
+        }
         if (!serf_requested ||
             (requested_serf != 0 && requested_serf != _index)) {
             /* Not the serf this building sent for. Taking him in would make

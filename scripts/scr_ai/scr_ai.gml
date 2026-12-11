@@ -122,6 +122,18 @@
 /// Ceiling on quarries, so a stony map does not turn into nothing but.
 #macro AI_MAX_STONECUTTERS 4
 
+/// Civilian construction sites the AI keeps open at once.
+///
+/// The plan used to put down a new site on every decision it could, so an AI
+/// with a full castle had fifteen or twenty sites going at the same time. The
+/// starting planks and stone were then shared out a few at a time across all
+/// of them, every site waited on a builder with a hammer, and nothing was
+/// finished - including the sawmill and quarry that would have made more.
+/// That is the settlement that "fails even with enough resources". Keeping
+/// a few open at a time finishes them in plan order, so the producers come
+/// first and pay for the rest.
+#macro AI_MAX_OPEN_SITES 4
+
 /// Knights come from swords and shields, and those come from one weapon
 /// smith at the end of a long chain. When garrisons are standing empty and
 /// the armoury is empty too, another smith is worth more than another hut -
@@ -163,11 +175,10 @@
 #macro AI_PATH_MAX_NODES 1500
 
 /// Whether the AI attacks, and builds towers on its front line, in the
-/// campaign as well as in custom games. Off: the missions were balanced and
-/// played through against an AI that does neither, and changing how hard
-/// mission 1 is was not asked for. Custom games (mission_index -1) always
-/// get both - they had an opponent that never fought back.
-#macro AI_ATTACK_IN_MISSIONS false
+/// campaign as well as in custom games. On since 1.2.8: the original's
+/// campaign opponents attack, and each portrait's attack personality only
+/// shows if they do. Custom games (mission_index -1) always get both.
+#macro AI_ATTACK_IN_MISSIONS true
 
 /// AI decisions between two looks for something to attack. Like the knight
 /// phase it does not use up the decision: ordering knights out builds
@@ -229,7 +240,7 @@
 /// is the custom game that "is more like PvE". A site near this distance is
 /// still well clear of the player, and close enough that expansion meets in
 /// the middle. On a map too small to reach it, the furthest site wins as
-/// before. Missions keep the old rule: see ai_fights.
+/// before. Missions keep the old rule: see ai_place_castle.
 #macro AI_CASTLE_IDEAL_DISTANCE 40
 
 
@@ -256,19 +267,27 @@ function ai_init_tables() {
     global.ai_build_plan = [
         { type: BuildingType.lumberjack,    want: 2, needs: BuildingType.none },
         { type: BuildingType.sawmill,       want: 1, needs: BuildingType.lumberjack },
-        { type: BuildingType.forester,      want: 2, needs: BuildingType.lumberjack },
+        /* The quarry ahead of the foresters: with only a few sites open at a
+           time (AI_MAX_OPEN_SITES), whatever is late in the plan is late in
+           the game, and stone is the other half of every building. */
         { type: BuildingType.stonecutter,   want: 1, needs: BuildingType.none },
+        { type: BuildingType.forester,      want: 2, needs: BuildingType.lumberjack },
         { type: BuildingType.lumberjack,    want: 3, needs: BuildingType.sawmill },
         { type: BuildingType.sawmill,       want: 2, needs: BuildingType.lumberjack },
         { type: BuildingType.farm,          want: 2, needs: BuildingType.none },
         { type: BuildingType.mill,          want: 1, needs: BuildingType.farm },
         { type: BuildingType.baker,         want: 1, needs: BuildingType.mill },
+        /* Food for the mines that does not wait on a farm, a mill and a
+           bakery. Sited only where there are fish (ai_site_value), so a
+           settlement with no water simply skips it. */
+        { type: BuildingType.fisher,        want: 1, needs: BuildingType.none },
         { type: BuildingType.coal_mine,     want: 2, needs: BuildingType.baker },
         { type: BuildingType.iron_mine,     want: 1, needs: BuildingType.baker },
         { type: BuildingType.steel_smelter, want: 1, needs: BuildingType.iron_mine },
         { type: BuildingType.tool_maker,    want: 1, needs: BuildingType.sawmill },
         { type: BuildingType.weapon_smith,  want: 1, needs: BuildingType.steel_smelter },
         { type: BuildingType.farm,          want: 4, needs: BuildingType.mill },
+        { type: BuildingType.fisher,        want: 2, needs: BuildingType.coal_mine },
         { type: BuildingType.coal_mine,     want: 3, needs: BuildingType.steel_smelter },
         { type: BuildingType.gold_mine,     want: 1, needs: BuildingType.baker },
         { type: BuildingType.gold_smelter,  want: 1, needs: BuildingType.gold_mine },
@@ -365,6 +384,9 @@ function ai_update_players(_game) {
         // Knights first: arming men for the huts already standing costs
         // nothing and does not use up the decision.
         ai_manage_knights(_game, _player);
+
+        // Nor does telling the tool maker what is short.
+        ai_adjust_tool_priorities(_game, _player);
 
         // Nor does sending them out. Custom games only, unless
         // AI_ATTACK_IN_MISSIONS says otherwise.
@@ -779,11 +801,40 @@ function ai_connect_flag(_game, _player, _flag_pos) {
             continue;
         }
         if (_game.build_road(_road, _player)) {
+            ai_flag_road(_game, _player, _road.get_source(), _road);
             return true;
         }
     }
 
     return false;
+}
+
+
+/// Put flags along a road the AI has just built, as many as it will take.
+///
+/// One road segment has one carrier, who walks the whole length for every
+/// item, and the AI's roads were one segment each however long - often ten or
+/// fifteen steps out to a woodcutter or a mine. Planks and stone then reached
+/// a site at a fraction of the rate a player's flagged roads manage, the
+/// flags at the castle end filled up, and the settlement stalled with its
+/// starting stock still in the castle. The original AI flags its roads (see
+/// Freeserf ai-core.cc, which splits a path with build_flag); a player does
+/// the same thing by hand. build_flag splits the path and can_build_flag
+/// already refuses a spot next to another flag, so trying every interior
+/// position leaves a flag on every second step.
+function ai_flag_road(_game, _player, _start, _road) {
+    var _map = _game.get_map();
+    var _dirs = _road.get_dirs();
+    var _n = array_length(_dirs);
+    var _pos = _start;
+
+    // The last position is the destination flag itself.
+    for (var _i = 0; _i < _n - 1; _i++) {
+        _pos = _map.move(_pos, _dirs[_i]);
+        if (_game.can_build_flag(_pos, _player)) {
+            _game.build_flag(_pos, _player);
+        }
+    }
 }
 
 
@@ -918,7 +969,9 @@ function ai_place_castle(_game, _player) {
     var _tile_count = _map.geom.tile_count;
 
     var _step = max(1, _tile_count div AI_CASTLE_SAMPLES);
-    var _near = ai_fights(_game);
+    /* Not ai_fights: switching campaign attacks on must not also move every
+       mission opponent's castle to 40 steps from the player. */
+    var _near = (_game.mission_index < 0);
     if (_near && _step > 1 && (_step mod 2) == 0) {
         /* The map width is a power of two, so an even step that divides it
            lands on the same few columns in every row - on size 8, eight
@@ -1220,6 +1273,36 @@ function ai_dynamic_wants(_game, _player, _counts) {
 }
 
 
+/// What may still be built with AI_MAX_OPEN_SITES reached: the dynamic
+/// wants, plus a first producer of planks or stone when the stock is out of
+/// it. Building any of these is what lets the waiting sites finish.
+function ai_unblocking_types(_game, _player) {
+    var _counts = array_create(32, 0);
+    var _buildings = _game.buildings.objects;
+    for (var _b = 0; _b < array_length(_buildings); _b++) {
+        var _building = _buildings[_b];
+        if (_building != undefined && _building.get_owner() == _player.get_index()) {
+            _counts[_building.get_type()] += 1;
+        }
+    }
+
+    var _out = ai_dynamic_wants(_game, _player, _counts);
+    if (ai_stock_count(_game, _player, ResourceType.plank) == 0) {
+        if (_counts[BuildingType.lumberjack] == 0) {
+            array_push(_out, BuildingType.lumberjack);
+        }
+        if (_counts[BuildingType.sawmill] == 0) {
+            array_push(_out, BuildingType.sawmill);
+        }
+    }
+    if (ai_stock_count(_game, _player, ResourceType.stone) == 0 &&
+        _counts[BuildingType.stonecutter] == 0) {
+        array_push(_out, BuildingType.stonecutter);
+    }
+    return _out;
+}
+
+
 /// Every building type the plan still wants, in plan order and without
 /// repeats. The caller tries them in turn, so a type that cannot be sited
 /// costs one decision's search rather than the rest of the game.
@@ -1318,6 +1401,25 @@ function ai_count_mineral(_game, _pos, _mineral) {
 }
 
 
+/// Fish in the water near a position, for siting a fisherman. The wider
+/// scan matches how far a fisherman walks to the shore.
+function ai_count_fish(_game, _pos) {
+    var _map = _game.get_map();
+    var _total = 0;
+
+    for (var _i = 0; _i < AI_SCAN_POSITIONS; _i++) {
+        var _p = _map.pos_add_spirally(_pos, _i);
+        if (_map.is_in_water(_p)) {
+            /* A catch needs (rand & 63) + 4 < fish, so a tile with 4 or
+               fewer never yields anything. */
+            _total += max(0, _map.get_res_fish(_p) - 4);
+        }
+    }
+
+    return _total;
+}
+
+
 /// What a given trade actually cares about being near. Higher is better, and
 /// a return of 0 means "do not build here at all".
 function ai_site_value(_game, _player, _pos, _type) {
@@ -1370,6 +1472,8 @@ function ai_site_value(_game, _player, _pos, _type) {
             return ai_count_mineral(_game, _pos, Minerals.gold);
         case BuildingType.stone_mine:
             return ai_count_mineral(_game, _pos, Minerals.stone);
+        case BuildingType.fisher:
+            return ai_count_fish(_game, _pos);
         case BuildingType.farm:
             // Fields need open flat ground, same test as the forester.
             return AI_RESOURCE_SCAN - ai_count_trees(_game, _pos);
@@ -1443,7 +1547,20 @@ function ai_place_building(_game, _player, _pos, _type) {
 /// One economy step: build whatever the plan says is next. Returns true if it
 /// managed to place something.
 function ai_build_economy(_game, _player) {
-    var _wanted = ai_wanted_building_types(_game, _player);
+    // Finish what is going up before starting more. See AI_MAX_OPEN_SITES.
+    // Over the cap, only what unblocks those sites may still go up: a
+    // replacement quarry, or the first woodcutter, sawmill or quarry when
+    // the stock has none of what it makes. Otherwise four sites waiting on
+    // stone that nobody can cut would stop the economy for good.
+    var _wanted;
+    if (ai_open_sites(_game, _player) >= AI_MAX_OPEN_SITES) {
+        _wanted = ai_unblocking_types(_game, _player);
+        if (array_length(_wanted) == 0) {
+            return false;
+        }
+    } else {
+        _wanted = ai_wanted_building_types(_game, _player);
+    }
     var _n = array_length(_wanted);
     if (_n > AI_PLAN_TRIES) {
         _n = AI_PLAN_TRIES;
@@ -1472,6 +1589,78 @@ function ai_build_economy(_game, _player) {
     // territory is too tight for what is left, and both are answered the
     // same way: let the caller push the border out.
     return false;
+}
+
+
+/// Civilian construction sites this player has open that can actually be
+/// worked on: not finished, not burning, and with a flag on the road network.
+/// A site the roads do not reach yet is the repair pass's business, and
+/// counting it here would let a few orphans stop the economy for good.
+function ai_open_sites(_game, _player) {
+    var _map = _game.get_map();
+    var _network = ai_network_flags(_game, _player);
+    var _buildings = _game.buildings.objects;
+    var _n = array_length(_buildings);
+    var _count = 0;
+
+    for (var _i = 0; _i < _n; _i++) {
+        var _building = _buildings[_i];
+        if (_building == undefined) {
+            continue;
+        }
+        if (_building.get_owner() != _player.get_index()) {
+            continue;
+        }
+        if (_building.is_military() || _building.is_done() ||
+            _building.is_burning()) {
+            continue;
+        }
+        var _flag_pos = _map.move_down_right(_building.get_position());
+        if (_map.get_obj(_flag_pos) != MapObject.flag) {
+            continue;
+        }
+        if (!ai_flag_on_network(_network, _map.get_obj_index(_flag_pos))) {
+            continue;
+        }
+        _count += 1;
+    }
+
+    return _count;
+}
+
+
+/// Tool maker priorities, as the original AI sets them (Freeserf
+/// ai-core.cc, adjust_priorities, read off the Amiga executable): a tool the
+/// stock has none of gets the top weight, otherwise the weight falls as the
+/// stock covers what the size of the territory calls for.
+///
+/// The port's AI never touched these, so its tool maker worked from the
+/// defaults a human starts with - hammers first, then picks - whatever was
+/// actually short. An AI out of axes or rods kept making hammers while its
+/// woodcutter and fisher stood unstaffed, which is one of the ways a
+/// settlement with a full castle still never got going.
+function ai_adjust_tool_priorities(_game, _player) {
+    var _shift = [2, 0, 2, 3, 2, 2, 3, 1, 3];
+
+    var _base = _player.get_land_area();
+    if (_base >= 4096) {
+        _base = 4095;
+    }
+    if (_base < 1024) {
+        _base = 1024;
+    }
+    _base = _base >> 8;
+
+    for (var _i = 0; _i < 9; _i++) {
+        var _stock = ai_stock_count(_game, _player, ResourceType.shovel + _i);
+        var _v;
+        if (_stock == 0) {
+            _v = 16;
+        } else {
+            _v = max(0, ((_base >> _shift[_i]) + 1) - _stock);
+        }
+        _player.set_tool_prio(_i, _v * 4095);
+    }
 }
 
 
@@ -1676,6 +1865,128 @@ function ai_expand(_game, _player) {
    thing to find there.
    --------------------------------------------------------------------------- */
 
+/* ---------------------------------------------------------------------------
+   Character.
+
+   Each opponent's portrait comes with six values (Player.ai_value_0..5, set
+   by init_ai_values from the face). Freeserf has since ported the Amiga
+   computer player and names them (ai-controller.cc, init_character):
+
+     0 max_occupation    how full it may set its garrisons (occupation row)
+     1 attack_strength   how big a force it commits against a defender
+     2 attack_chance     how readily it attacks at all, out of 65536
+     3 attack targets    which enemy buildings it prefers to go for
+     4 strongest_chance  how likely it is to send its best knights
+     5 max_hut_want      cap on how much it wants another military building
+
+   Three of them are used here, where they map onto what this AI already
+   does: how often it attacks (2), whether it sends its strongest knights
+   (4), and which targets it prefers (3, by face - the stored value is the
+   original's own bit layout). Lady Amalie (chance 10000, strongest 0) attacks
+   about a fifth as often as Homen Doublehorn (50000, 65000), always with her
+   weakest; Kallina goes for food, Kumpy for gold, Rolph for wood and stone.
+   --------------------------------------------------------------------------- */
+
+/// The attack_chance the plain AI_ATTACK_DECISIONS pace corresponds to.
+#macro AI_ATTACK_CHANCE_BASE 40000
+
+/// Extra ranking an attack target gets per preferred enemy building near it.
+#macro AI_PREFERRED_TARGET_BONUS 2
+
+/// Decisions between two looks for something to attack, by character.
+function ai_attack_wait(_player) {
+    var _chance = _player.ai_value_2;
+    if (_chance <= 0) {
+        return AI_ATTACK_DECISIONS;   // no face: the old fixed pace
+    }
+    return clamp(round(AI_ATTACK_DECISIONS * AI_ATTACK_CHANCE_BASE / _chance), 2, 20);
+}
+
+/// Whether this character sends its strongest knights. The original rolls
+/// strongest_chance each time; this takes the likelier answer so it needs no
+/// draw from the game's generator (see ai_intelligence_interval).
+function ai_sends_strongest(_player) {
+    return _player.ai_value_4 >= 32768;
+}
+
+/// Enemy building types this character prefers to attack near, by face, from
+/// Freeserf's preferences[] table. Categories: steel/weapons, tools, gold,
+/// food, wood/stone, and the gold, iron, coal and stone deposits (mines).
+function ai_preferred_target_types(_face) {
+    var _out = [];
+    var _steel = false, _tools = false, _gold = false, _food = false, _wood = false;
+    var _gold_dep = false, _iron_dep = false, _coal_dep = false, _stone_dep = false;
+    switch (_face) {
+        case 2:  _gold = true; _gold_dep = true; break;
+        case 4:  _steel = true; _tools = true; _gold = true; _food = true; _wood = true; break;
+        case 5:  _food = true; break;
+        case 6:  _gold_dep = true; _iron_dep = true; _coal_dep = true; _stone_dep = true; break;
+        case 7:  _steel = true; _tools = true; break;
+        case 8:  _wood = true; break;
+        case 10: _steel = true; _iron_dep = true; _coal_dep = true; break;
+        case 11: _steel = true; _tools = true; _gold = true; _gold_dep = true; break;
+    }
+    if (_steel) {
+        array_push(_out, BuildingType.steel_smelter, BuildingType.weapon_smith);
+    }
+    if (_tools) {
+        array_push(_out, BuildingType.tool_maker);
+    }
+    if (_gold) {
+        array_push(_out, BuildingType.gold_smelter);
+    }
+    if (_food) {
+        array_push(_out, BuildingType.farm, BuildingType.mill, BuildingType.baker,
+                   BuildingType.fisher, BuildingType.butcher, BuildingType.pig_farm);
+    }
+    if (_wood) {
+        array_push(_out, BuildingType.lumberjack, BuildingType.sawmill,
+                   BuildingType.stonecutter, BuildingType.forester);
+    }
+    if (_gold_dep)  { array_push(_out, BuildingType.gold_mine); }
+    if (_iron_dep)  { array_push(_out, BuildingType.iron_mine); }
+    if (_coal_dep)  { array_push(_out, BuildingType.coal_mine); }
+    if (_stone_dep) { array_push(_out, BuildingType.stone_mine); }
+    return _out;
+}
+
+/// How many of the target owner's buildings of a preferred type stand near
+/// the target - what taking it would burn or cut off.
+function ai_preferred_near(_game, _player, _target) {
+    var _types = ai_preferred_target_types(_player.get_face());
+    var _nt = array_length(_types);
+    if (_nt == 0) {
+        return 0;
+    }
+
+    var _map = _game.get_map();
+    var _owner = _target.get_owner();
+    var _origin = _target.get_position();
+    var _count = 0;
+
+    for (var _i = 1; _i < AI_SCAN_POSITIONS; _i++) {
+        var _p = _map.pos_add_spirally(_origin, _i);
+        var _obj = _map.get_obj(_p);
+        if (_obj < MapObject.small_building || _obj > MapObject.large_building) {
+            continue;
+        }
+        var _b = _game.buildings.get(_map.get_obj_index(_p));
+        if (_b == undefined || _b.get_owner() != _owner) {
+            continue;
+        }
+        var _type = _b.get_type();
+        for (var _k = 0; _k < _nt; _k++) {
+            if (_types[_k] == _type) {
+                _count += 1;
+                break;
+            }
+        }
+    }
+
+    return _count;
+}
+
+
 /// Whether this game gets the AI's attacks and front-line towers.
 function ai_fights(_game) {
     return AI_ATTACK_IN_MISSIONS || _game.mission_index < 0;
@@ -1801,7 +2112,7 @@ function ai_attack(_game, _player) {
     }
 
     _player.ai_decisions_since_attack += 1;
-    if (_player.ai_decisions_since_attack < AI_ATTACK_DECISIONS) {
+    if (_player.ai_decisions_since_attack < ai_attack_wait(_player)) {
         return false;
     }
 
@@ -1860,6 +2171,9 @@ function ai_attack(_game, _player) {
         if (_spare < 0) {
             continue;
         }
+        /* The character's favourite targets rank ahead, without lowering
+           the margin it needs to go at all. */
+        _spare += AI_PREFERRED_TARGET_BONUS * ai_preferred_near(_game, _player, _target);
         if (_best == undefined || _spare > _best_spare) {
             _best = _target;
             _best_spare = _spare;
@@ -1880,6 +2194,11 @@ function ai_attack(_game, _player) {
         return false;
     }
     _player.knights_attacking = _knights;
+    if (ai_sends_strongest(_player)) {
+        _player.set_send_strongest();
+    } else {
+        _player.drop_send_strongest();
+    }
     _player.start_attack();
 
     _player.ai_decisions_since_attack = 0;

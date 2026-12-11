@@ -2490,8 +2490,10 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
     static handle_serf_ready_to_enter_state = function() {
         var _new_pos = game.get_map().move_up_left(pos);
 
-        /* A knight never waits at the door - see knight_enters_freely. */
-        if (game.get_map().blocked_for(self, _new_pos) &&
+        /* A knight never waits at the door - see knight_enters_freely.
+           serf_tile_blocked heals a stale entry on the door first; one left
+           there kept the building's worker outside for good. */
+        if (serf_tile_blocked(self, _new_pos) &&
             !knight_enters_freely(self)) {
             animation = 85;
             counter = 0;
@@ -2508,9 +2510,16 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
         var _map = game.get_map();
         var _new_pos = _map.move_down_right(pos);
 
-        /* A knight never waits in the doorway - see knight_enters_freely. */
+        /* A knight never waits in the doorway - see knight_enters_freely.
+           A stale entry on the doorway or the flag is healed before it is
+           believed (see serf_tile_blocked): one left there kept a lumberjack
+           or stonecutter indoors for good, and only rebuilding the hut on
+           another spot got him out. */
+        if (_map.other_serf_at(self, pos)) {
+            game.heal_tile(pos);
+        }
         if ((_map.other_serf_at(self, pos)
-             || _map.blocked_for(self, _new_pos)) &&
+             || serf_tile_blocked(self, _new_pos)) &&
             !knight_enters_freely(self)) {
             animation = 82;
             counter = 0;

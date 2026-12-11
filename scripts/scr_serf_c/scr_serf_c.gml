@@ -440,7 +440,9 @@ function serf_handle_knight_occupy_enemy_building(_serf) {
              out on the next update_military because the occupancy setting only
              wanted one. Walking in through a door you are about to be thrown
              out of is the loop this whole change is about. */
-          if (building.wants_another_knight()) {
+          /* Not while an exchange is running - see knight_home_rank. */
+          if (building.wants_another_knight() &&
+              !_serf.game.get_player(_serf.owner).cycling_knight()) {
             /* Enter building */
             _serf.home_tries = 0; /* he is home; start counting again next time */
             _serf.enter_building(-1, 0);
@@ -563,6 +565,18 @@ function knight_home_rank(_building) {
 
   if (_building.get_type() == BuildingType.castle) {
     return 2;                       /* always takes him back */
+  }
+
+  /* While the player is exchanging knights (Player.cycle_knights) the gaps
+     that opens in the garrisons are for the strongest knights in stock, which
+     Building.update_military asks for through send_serf_to_flag. A knight
+     wandering home from a fight would otherwise walk into the nearest gap
+     first, whatever his rank, and the exchange ends with a weaker man in the
+     hut than the one it turned out. Until the exchange is over, home is the
+     castle. */
+  if (_building.get_owner() >= 0 &&
+      _building.game.get_player(_building.get_owner()).cycling_knight()) {
+    return 0;
   }
 
   var _free = knight_home_free_slots(_building);

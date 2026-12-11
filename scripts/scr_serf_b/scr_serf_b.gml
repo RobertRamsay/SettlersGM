@@ -19,6 +19,10 @@
 ///     _serf.get_type(), _serf.get_owner(), _serf.get_index() exist with C++ names.
 ///   - enum MessageType (player.h Message::Type) provides found_gold/found_iron/found_coal/found_stone.
 
+/// How far round a mine its miner looks for ore: a mask on the spiral index.
+/// 0x1f is Freeserf (and the original); see serf_handle_serf_mining_state.
+#macro MINE_SEARCH_MASK 0x3f
+
 /// @function serf_b_init_tables()
 /// @desc Builds the static tables used by this file (file-local const arrays in serf.cc).
 function serf_b_init_tables() {
@@ -168,7 +172,7 @@ function serf_handle_serf_free_walking_state_dest_reached(_serf) {
 
                 var _new_pos = _map.move_up_left(_serf.pos);
                 var _obj = _map.get_obj(_new_pos);
-                if (!_map.blocked_for(_serf, _new_pos) &&
+                if (!serf_tile_blocked(_serf, _new_pos) &&
                     _obj >= MapObject.stone0 &&
                     _obj <= MapObject.stone7) {
                     _serf.counter = 0;
@@ -464,6 +468,23 @@ function serf_handle_serf_free_walking_switch_with_other(_serf) {
         _serf.animation = 82;
         _serf.counter = serf_anim_counter(_serf.animation);
     }
+}
+
+/// Is _pos blocked for _serf by somebody who is really standing there?
+/// blocked_for() with a heal first: a tile entry naming a serf who is gone,
+/// or who is somewhere else (Game.heal_tile), is cleared before it is
+/// believed. Used where a worker WAITS on a tile instead of walking round it
+/// - his own door and flag, the stone he is cutting - because a stale entry
+/// there stops him for good: the stonecutter that ignores a stone, the
+/// lumberjack that never comes out again until his hut is rebuilt.
+/// Simulation path only; heal_tile writes to the map.
+function serf_tile_blocked(_serf, _pos) {
+    var _map = _serf.game.get_map();
+    if (!_map.blocked_for(_serf, _pos)) {
+        return false;
+    }
+    _serf.game.heal_tile(_pos);
+    return _map.blocked_for(_serf, _pos);
 }
 
 /// @function serf_can_pass_map_pos(_serf, _test_pos)
@@ -1017,7 +1038,7 @@ function serf_handle_serf_stonecutting_state(_serf) {
         }
 
         var _map = _serf.game.get_map();
-        if (_map.blocked_for(_serf, _map.move_down_right(_serf.pos))) {
+        if (serf_tile_blocked(_serf, _map.move_down_right(_serf.pos))) {
             _serf.counter = 0;
             return;
         }
@@ -1328,9 +1349,16 @@ function serf_handle_serf_mining_state(_serf) {
             case 7: {
                 _serf.s.mining_substate += 1;
 
-                /* Look for resource in ground. */
+                /* Look for resource in ground.
+                   DELIBERATE DEPARTURE FROM FREESERF: the original picks one
+                   of the first 32 spiral tiles (& 0x1f), about three tiles
+                   round the mine, so a mine dug out its own spot and then had
+                   to be pulled down and rebuilt a step away to reach the rest
+                   of the deposit. MINE_SEARCH_MASK widens that to the first
+                   64 (four tiles, and part of the fifth ring). The same single
+                   random number is drawn, so the RNG stream is unchanged. */
                 var _dest = _map.pos_add_spirally(_serf.pos,
-                                                  (_serf.game.random_int() >> 2) & 0x1f);
+                                                  (_serf.game.random_int() >> 2) & MINE_SEARCH_MASK);
                 if ((_map.get_obj(_dest) == MapObject.none ||
                      _map.get_obj(_dest) > MapObject.castle) &&
                     _map.get_res_type(_dest) == _serf.s.mining_deposit &&

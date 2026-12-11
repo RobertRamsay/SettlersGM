@@ -314,6 +314,11 @@ function gfx_draw_rect(_x, _y, _w, _h, _color) {
 }
 
 function gfx_fill_rect(_x, _y, _w, _h, _color) {
+    /* draw_rectangle with a zero or negative size still paints a stray pixel
+       or a flipped box; Freeserf's fill_rect draws nothing. */
+    if (_w <= 0 || _h <= 0) {
+        return;
+    }
     draw_set_color(_color);
     draw_rectangle(global.gfx_ox + _x, global.gfx_oy + _y, global.gfx_ox + _x + _w - 1, global.gfx_oy + _y + _h - 1, false);
     draw_set_color(c_white);

@@ -1228,8 +1228,19 @@ function PopupBox(_interface) : GuiObject() constructor {
 
     static draw_building_count = function(_x, _y, _type) {
         var _player = interface.get_player();
-        draw_green_number(_x, _y, _player.get_completed_building_count(_type));
-        draw_additional_number(_x + 1, _y, _player.get_incomplete_building_count(_type));
+        var _done = _player.get_completed_building_count(_type);
+        draw_green_number(_x, _y, _done);
+        /* Freeserf puts the "+n" at x+1, which covers the second digit of a
+           count of 10 or more (33 + 3 read as "3+3"). Put it after the last
+           digit instead (">999" is three columns too). */
+        var _digits = 1;
+        if (_done >= 100) {
+            _digits = 3;
+        } else if (_done >= 10) {
+            _digits = 2;
+        }
+        draw_additional_number(min(_x + _digits, 14), _y,
+                               _player.get_incomplete_building_count(_type));
     };
 
     static draw_stat_bld_1_box = function() {
@@ -1396,12 +1407,10 @@ function PopupBox(_interface) : GuiObject() constructor {
             if (_game.get_player(GAME_MAX_PLAYER_COUNT - _i - 1) != undefined) {
                 var _player = _game.get_player(GAME_MAX_PLAYER_COUNT - _i - 1);
                 var _color = interface.get_player_color(GAME_MAX_PLAYER_COUNT - _i - 1);
-                /* NOTE: the original uses logical `||` here (a Freeserf bug that is
-                   preserved): int mode = (aspect << 2) || scale; */
-                var _mode = 0;
-                if (((_aspect << 2) != 0) || (_scale != 0)) {
-                    _mode = 1;
-                }
+                /* Freeserf has int mode = (aspect << 2) || scale; - a logical OR,
+                   so every aspect showed the same overall-score history (mode 0
+                   or 1). The history is recorded as (aspect << 2) | level. */
+                var _mode = (_aspect << 2) | _scale;
                 draw_player_stat_chart(_player.get_player_stat_history(_mode), _index, _color);
             }
         }
@@ -1895,7 +1904,10 @@ function PopupBox(_interface) : GuiObject() constructor {
         if (box == PopupType.sett_5) {
             var _i = 0;
             for (_i = 0; _i < 26; _i++) {
-                if (interface.get_player().get_flag_prio(_i) == _index) {
+                /* The raw list, not get_flag_prio(res): that one gives a
+                   side-by-side sword and shield the same value, and the
+                   lower row would match nothing (then index 26 crashes). */
+                if (interface.get_player().get_flag_prio()[_i] == _index) {
                     break;
                 }
             }

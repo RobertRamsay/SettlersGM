@@ -664,10 +664,12 @@ function Player(_game, _index) : GameObject(_game, _index) constructor {
         _target.rearm_attack_warning();
 
         var _map = game.get_map();
+        var _sources = [];   /* {building, to_send}, nearest first */
         for (var _i = 0; _i < attacking_building_count; _i++) {
             /* TODO building index may not be valid any more(?). */
             var _b = game.get_building(attacking_buildings[_i]);
-            if (_b.is_burning() || _map.get_owner(_b.get_position()) != index) {
+            if (_b == undefined || _b.is_burning() ||
+                _map.get_owner(_b.get_position()) != index) {
                 continue;
             }
 
@@ -695,48 +697,66 @@ function Player(_game, _index) : GameObject(_game, _index) constructor {
             var _knights_present = _b.get_knight_count();
             var _to_send = _knights_present - _min_level[knight_occupation[_state] & 0xf];
 
-            for (var _j = 0; _j < _to_send; _j++) {
-                /* Find most approriate knight to send according to player settings. */
-                var _best_type = SerfType.knight4;
-                if (send_strongest()) {
-                    _best_type = SerfType.knight0;
-                }
-                var _best_index = -1;
+            if (_to_send > 0) {
+                array_push(_sources, { building: _b, to_send: _to_send });
+            }
+        }
 
-                var _knight_index = _b.get_first_knight();
+        /* DELIBERATE DEPARTURE FROM FREESERF: the strongest (or weakest)
+           knights are chosen from ALL the buildings taking part, not building
+           by building. Freeserf emptied the nearest building of every knight
+           it could spare before looking at the next one, so with "strongest"
+           set a nearby hut full of beginners still went first while the
+           veterans one building further back stayed at home. Ties go to the
+           nearer building (the list is nearest first) and, inside a building,
+           to the knight nearest the front of its list. Integer comparisons in
+           list order only, so every machine in a net game picks the same men. */
+        var _strongest = send_strongest();
+        var _nsrc = array_length(_sources);
+        while (knights_attacking > 0) {
+            var _best_src = -1;
+            var _best_index = -1;
+            var _best_type = -1;
+
+            for (var _si = 0; _si < _nsrc; _si++) {
+                var _src = _sources[_si];
+                if (_src.to_send <= 0) {
+                    continue;
+                }
+                var _knight_index = _src.building.get_first_knight();
                 while (_knight_index != 0) {
                     var _knight = game.get_serf(_knight_index);
-                    if (send_strongest()) {
-                        if (_knight.get_type() >= _best_type) {
-                            _best_index = _knight_index;
-                            _best_type = _knight.get_type();
-                        }
-                    } else {
-                        if (_knight.get_type() <= _best_type) {
-                            _best_index = _knight_index;
-                            _best_type = _knight.get_type();
-                        }
+                    if (_knight == undefined) {
+                        break;
                     }
-
+                    var _kt = _knight.get_type();
+                    if (_best_index == -1 ||
+                        (_strongest ? (_kt > _best_type) : (_kt < _best_type))) {
+                        _best_src = _si;
+                        _best_index = _knight_index;
+                        _best_type = _kt;
+                    }
                     _knight_index = _knight.get_next();
                 }
-
-                var _def_serf = _b.call_attacker_out(_best_index);
-
-                _target.set_under_attack();
-
-                /* Calculate distance to target. */
-                var _dist_col = _map.dist_x(_target.get_position(), _def_serf.get_pos());
-                var _dist_row = _map.dist_y(_target.get_position(), _def_serf.get_pos());
-
-                /* Send this serf off to fight. */
-                _def_serf.send_off_to_fight(_dist_col, _dist_row);
-
-                knights_attacking -= 1;
-                if (knights_attacking == 0) {
-                    return;
-                }
             }
+
+            if (_best_index == -1) {
+                return;   /* nobody left to send */
+            }
+
+            _sources[_best_src].to_send -= 1;
+            var _def_serf = _sources[_best_src].building.call_attacker_out(_best_index);
+
+            _target.set_under_attack();
+
+            /* Calculate distance to target. */
+            var _dist_col = _map.dist_x(_target.get_position(), _def_serf.get_pos());
+            var _dist_row = _map.dist_y(_target.get_position(), _def_serf.get_pos());
+
+            /* Send this serf off to fight. */
+            _def_serf.send_off_to_fight(_dist_col, _dist_row);
+
+            knights_attacking -= 1;
         }
     };
 
@@ -967,7 +987,43 @@ function Player(_game, _index) : GameObject(_game, _index) constructor {
         if (is_undefined(_res)) {
             return flag_prio;
         }
+        /* DELIBERATE DEPARTURE: swords and shields side by side in the
+           transport list share a priority. Every knight needs one of each, but
+           a strict order always carries the higher of the two first, so on a
+           busy road the other piles up behind it and players were swapping
+           the two by hand every few minutes. Ties are settled in
+           Flag.prioritize_pickup by weapon_pickup_preferred. Moving them apart
+           in the list restores the strict order. The list itself (the array
+           the popup draws) is untouched. */
+        if ((_res == ResourceType.sword || _res == ResourceType.shield) &&
+            abs(flag_prio[ResourceType.sword] - flag_prio[ResourceType.shield]) == 1) {
+            return max(flag_prio[ResourceType.sword], flag_prio[ResourceType.shield]);
+        }
         return flag_prio[_res];
+    };
+
+    /// Tie-break for a sword and a shield sharing a transport priority (see
+    /// get_flag_prio): carry whichever of the two this player has fewer of
+    /// in stock, so the pairs that make knights come out even. True if _res
+    /// should go before _other. Integer counts only - deterministic for net play.
+    static weapon_pickup_preferred = function(_res, _other) {
+        if (_res == _other ||
+            !((_res == ResourceType.sword && _other == ResourceType.shield) ||
+              (_res == ResourceType.shield && _other == ResourceType.sword))) {
+            return false;
+        }
+        var _have_res = 0;
+        var _have_other = 0;
+        var _invs = game.get_player_inventories(self);
+        for (var _i = 0; _i < array_length(_invs); _i++) {
+            var _inv = _invs[_i];
+            if (_inv == undefined) {
+                continue;
+            }
+            _have_res += _inv.get_count_of(_res);
+            _have_other += _inv.get_count_of(_other);
+        }
+        return (_have_res < _have_other);
     };
 
     /// C++ overload: get_inventory_prio(type) -> int; get_inventory_prio() -> the array.
@@ -1125,6 +1181,16 @@ function Player(_game, _index) : GameObject(_game, _index) constructor {
                     if (knights_to_spawn > 2) {
                         knights_to_spawn = 2;
                     }
+                }
+
+                /* Deliberate departure: the knight bar arms idle serfs who
+                   are already waiting in a stock with a sword and shield
+                   before it turns a newborn into a knight. The original only
+                   ever armed newborns, so serfs and weapons piled up side by
+                   side until the player pressed the train buttons by hand.
+                   The birth still happens, as an ordinary serf. */
+                if (knights_to_spawn > 0) {
+                    knights_to_spawn -= promote_serfs_to_knights(knights_to_spawn);
                 }
 
                 if (knights_to_spawn == 0) {

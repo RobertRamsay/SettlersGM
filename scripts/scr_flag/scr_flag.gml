@@ -994,9 +994,15 @@ function Flag(_game, _index) : GameObject(_game, _index) constructor {
                 /* Use flag_prio to prioritize resource pickup. */
                 var _res_dir = slot[_i].dir;
                 var _res_type = slot[_i].type;
-                if (_res_dir == _dir && _player.get_flag_prio(_res_type) > _res_prio) {
+                if (_res_dir != _dir) {
+                    continue;
+                }
+                var _p = _player.get_flag_prio(_res_type);
+                if (_p > _res_prio ||
+                    (_p == _res_prio && _res_next > -1 &&
+                     _player.weapon_pickup_preferred(_res_type, slot[_res_next].type))) {
                     _res_next = _i;
-                    _res_prio = _player.get_flag_prio(_res_type);
+                    _res_prio = _p;
                 }
             }
         }
