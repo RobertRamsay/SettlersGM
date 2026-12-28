@@ -23,6 +23,10 @@
 /// 0x1f is Freeserf (and the original); see serf_handle_serf_mining_state.
 #macro MINE_SEARCH_MASK 0x3f
 
+/// Marks free_walking_flags of a serf in the stone_cutting state as holding
+/// the direction he stepped onto the stone (low three bits).
+#macro STONE_DIR_SET 0x10
+
 /// @function serf_b_init_tables()
 /// @desc Builds the static tables used by this file (file-local const arrays in serf.cc).
 function serf_b_init_tables() {
@@ -170,15 +174,16 @@ function serf_handle_serf_free_walking_state_dest_reached(_serf) {
                 _serf.s.free_walking_dist_col = _serf.s.free_walking_neg_dist1;
                 _serf.s.free_walking_dist_row = _serf.s.free_walking_neg_dist2;
 
-                var _new_pos = _map.move_up_left(_serf.pos);
-                var _obj = _map.get_obj(_new_pos);
-                if (!serf_tile_blocked(_serf, _new_pos) &&
-                    _obj >= MapObject.stone0 &&
-                    _obj <= MapObject.stone7) {
+                var _stone_dir = serf_stone_dir(_serf, _serf.pos);
+                if (_stone_dir != Direction.none &&
+                    !serf_tile_blocked(_serf, _map.move(_serf.pos, _stone_dir))) {
                     _serf.counter = 0;
-                    _serf.start_walking(Direction.up_left, 32, 1);
+                    _serf.start_walking(_stone_dir, 32, 1);
 
                     _serf.set_state(SerfState.stone_cutting);
+                    /* Which way he stepped on, so he steps off the same way.
+                       Saves from before 1.2.9 have 8 here: up-left. */
+                    _serf.s.free_walking_flags = STONE_DIR_SET | _stone_dir;
                     _serf.s.free_walking_neg_dist2 = _serf.counter >> 2;
                     _serf.s.free_walking_neg_dist1 = 0;
                 } else {
@@ -485,6 +490,41 @@ function serf_tile_blocked(_serf, _pos) {
     }
     _serf.game.heal_tile(_pos);
     return _map.blocked_for(_serf, _pos);
+}
+
+/// @function serf_stone_dir(_serf, _pos)
+/// Direction from _pos to a stone that can be cut from there, or
+/// Direction.none.
+/// DELIBERATE DEPARTURE FROM FREESERF: the original only ever cuts a stone
+/// from the tile down-right of it, so a building on that tile (often the
+/// stonecutter's own hut) made the stone impossible to reach for good. That
+/// side is still the usual one; the others count only for a stone whose usual
+/// side is built over or under water. Never from a flag: he would block the
+/// road there.
+function serf_stone_dir(_serf, _pos) {
+    var _map = _serf.game.get_map();
+    if (_map.is_in_water(_pos) || !serf_can_pass_map_pos(_serf, _pos)) {
+        return Direction.none;
+    }
+    var _obj = _map.get_obj(_map.move_up_left(_pos));
+    if (_obj >= MapObject.stone0 && _obj <= MapObject.stone7) {
+        return Direction.up_left;
+    }
+    if (_map.has_flag(_pos)) {
+        return Direction.none;
+    }
+    for (var _d = Direction.right; _d <= Direction.up; _d++) {
+        var _stone = _map.move(_pos, _d);
+        _obj = _map.get_obj(_stone);
+        if (_obj >= MapObject.stone0 && _obj <= MapObject.stone7) {
+            var _usual = _map.move_down_right(_stone);
+            if (_map.is_in_water(_usual) ||
+                !serf_can_pass_map_pos(_serf, _usual)) {
+                return _d;
+            }
+        }
+    }
+    return Direction.none;
 }
 
 /// @function serf_can_pass_map_pos(_serf, _test_pos)
@@ -969,9 +1009,7 @@ function serf_handle_serf_planning_stonecutting(_serf) {
     while (_serf.counter < 0) {
         var _dist = (_serf.game.random_int() & 0x7f) + 1;
         var _pos_ = _map.pos_add_spirally(_serf.pos, _dist);
-        var _obj = _map.get_obj(_map.move_up_left(_pos_));
-        if (_obj >= MapObject.stone0 && _obj <= MapObject.stone7 &&
-            serf_can_pass_map_pos(_serf, _pos_)) {
+        if (serf_stone_dir(_serf, _pos_) != Direction.none) {
             var _sp = map_get_spiral_pattern();
             _serf.set_state(SerfState.ready_to_leave);
             _serf.s.leaving_building_field_B = _sp[2 * _dist] - 1;
@@ -1038,7 +1076,12 @@ function serf_handle_serf_stonecutting_state(_serf) {
         }
 
         var _map = _serf.game.get_map();
-        if (serf_tile_blocked(_serf, _map.move_down_right(_serf.pos))) {
+        /* Back the way he came - see serf_stone_dir. */
+        var _back_dir = Direction.down_right;
+        if ((_serf.s.free_walking_flags & STONE_DIR_SET) != 0) {
+            _back_dir = reverse_direction(_serf.s.free_walking_flags & 7);
+        }
+        if (serf_tile_blocked(_serf, _map.move(_serf.pos, _back_dir))) {
             _serf.counter = 0;
             return;
         }
@@ -1053,7 +1096,7 @@ function serf_handle_serf_stonecutting_state(_serf) {
         }
 
         _serf.counter = 0;
-        _serf.start_walking(Direction.down_right, 24, 1);
+        _serf.start_walking(_back_dir, 24, 1);
         _serf.tick = _serf.game.get_tick();
 
         _serf.s.free_walking_neg_dist1 = 2;
@@ -1356,11 +1399,16 @@ function serf_handle_serf_mining_state(_serf) {
                    to be pulled down and rebuilt a step away to reach the rest
                    of the deposit. MINE_SEARCH_MASK widens that to the first
                    64 (four tiles, and part of the fifth ring). The same single
-                   random number is drawn, so the RNG stream is unchanged. */
+                   random number is drawn, so the RNG stream is unchanged.
+                   The mine's own tile and its flag count too: the original
+                   skips every tile with a building or flag on it, so the ore
+                   right under the mine could never be dug. */
                 var _dest = _map.pos_add_spirally(_serf.pos,
                                                   (_serf.game.random_int() >> 2) & MINE_SEARCH_MASK);
                 if ((_map.get_obj(_dest) == MapObject.none ||
-                     _map.get_obj(_dest) > MapObject.castle) &&
+                     _map.get_obj(_dest) > MapObject.castle ||
+                     _dest == _serf.pos ||
+                     _dest == _map.move_down_right(_serf.pos)) &&
                     _map.get_res_type(_dest) == _serf.s.mining_deposit &&
                     _map.get_res_amount(_dest) > 0) {
                     /* Decrement resource count in ground. */

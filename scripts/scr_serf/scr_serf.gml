@@ -1262,6 +1262,34 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
         }
     };
 
+    /* Is this serf at work, and only crossing the road he stands on? Used
+       when a road is removed: Freeserf sends everybody on it lost, so a
+       woodcutter on his way to a tree went back to the castle while his hut
+       still counted him as its worker and never asked for another. */
+    static is_working_off_road = function() {
+        switch (state) {
+            case SerfState.logging:
+            case SerfState.planting:
+            case SerfState.stone_cutting:
+            case SerfState.stone_cutter_free_walking:
+            case SerfState.fishing:
+            case SerfState.farming:
+            case SerfState.ready_to_enter:
+            case SerfState.drop_resource_out:
+                return true;
+            case SerfState.leaving_building:
+                return s.leaving_building_next_state == SerfState.free_walking ||
+                       s.leaving_building_next_state == SerfState.stone_cutter_free_walking ||
+                       s.leaving_building_next_state == SerfState.drop_resource_out;
+            case SerfState.free_walking:
+                /* -128 with a negative second distance is a serf who is
+                   already lost and looking for a flag. */
+                return s.free_walking_neg_dist1 != -128 ||
+                       s.free_walking_neg_dist2 >= 0;
+        }
+        return false;
+    };
+
     /* Change serf state to lost, but make necessary clean up
        from any earlier state first. */
     static set_lost_state = function() {
@@ -2861,8 +2889,14 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
         counter = 0;
 
         var _map = game.get_map();
+        /* A stale entry on the doorway or the flag is healed before it is
+           believed, as in handle_serf_ready_to_leave_state: one left there
+           stopped a smelter for good with its stocks full. */
+        if (_map.other_serf_at(self, pos)) {
+            game.heal_tile(pos);
+        }
         if (_map.other_serf_at(self, pos) ||
-            _map.blocked_for(self, _map.move_down_right(pos))) {
+            serf_tile_blocked(self, _map.move_down_right(pos))) {
             /* Occupied by serf, wait */
             animation = 82;
             counter = 0;

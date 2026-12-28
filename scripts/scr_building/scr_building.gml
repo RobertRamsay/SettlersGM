@@ -1267,8 +1267,45 @@ function Building(_game, _index) : GameObject(_game, _index) constructor {
         return false;
     };
 
+    /// Let go of a worker who has left for good. Only for the huts whose
+    /// worker goes outside: one sent lost out there walks to a stock, while
+    /// the hut kept counting him as its holder and stood idle until it was
+    /// rebuilt. Also frees huts already stuck like that in older saves.
+    static release_missing_worker = function() {
+        if (!holder || first_knight == 0) {
+            return;
+        }
+        switch (type) {
+            case BuildingType.fisher:
+            case BuildingType.lumberjack:
+            case BuildingType.stonecutter:
+            case BuildingType.forester:
+            case BuildingType.farm:
+                break;
+            default:
+                return;
+        }
+        var _serf = game.get_serf(first_knight);
+        if (_serf != undefined &&
+            _serf.get_type() == global.building_requests[type].serf_type &&
+            _serf.get_owner() == owner) {
+            var _state = _serf.get_state();
+            if (_state != SerfState.lost && _state != SerfState.walking &&
+                _state != SerfState.idle_in_stock) {
+                return;
+            }
+        }
+        fault_note("building.worker_gone",
+                   "building " + string(get_index()) + " serf " +
+                   string(first_knight));
+        holder = false;
+        first_knight = 0;
+    };
+
     static request_serf_if_needed = function() {
         var _requests = global.building_requests;
+
+        release_missing_worker();
 
         if (!serf_request_failed && !holder && !serf_requested) {
             if (_requests[type].serf_type != SerfType.none) {

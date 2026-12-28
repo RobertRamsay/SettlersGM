@@ -1532,6 +1532,8 @@ function Game() constructor {
                 var _serf = get_serf_at_pos(_pos);
                 if (_serf == undefined) {
                     /* tile pointed at a serf that is gone */
+                } else if (_serf.is_working_off_road()) {
+                    /* not using the road, only crossing it */
                 } else if (!map.has_flag(_pos)) {
                     _serf.set_lost_state();
                 } else {

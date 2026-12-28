@@ -7,6 +7,25 @@ Entries up to 1.2.0 are rebuilt from the git history. Those commit messages
 are short, so the early notes are summaries, and the odd change may sit one
 release out from where it really shipped.
 
+## 1.2.9
+
+- **Fixed: mines never dug the ground they stood on.** The tile under a mine,
+  and the one under its flag, were skipped, so a geologist still found ore
+  there after the mine ran dry. Both are now dug like the rest.
+- **Fixed: stones a stonecutter could never reach.** He only cut a stone from
+  the tile below and to the right of it, so a building there - often his own
+  hut - put the stone out of reach for good. He now cuts from another side
+  when that tile is built over or under water.
+- **Fixed: workshops and mines that could stop with their stocks full.** The
+  map could still show a serf at the door or flag after he had left, and a
+  worker carrying goods out waited for him for ever. That stale entry is now
+  cleared first, as 1.2.8 did for woodcutters and stonecutters.
+- **Fixed: huts left without a worker after a road was removed.** Removing a
+  road sent away everyone standing on it, even a woodcutter only crossing it
+  on his way to a tree, and his hut never asked for another. Workers crossing
+  a road now carry on. Woodcutters, stonecutters, foresters, fishers and farms
+  that have already lost their worker, in older saves too, ask for a new one.
+
 ## 1.2.8
 
 - **Fixed: serfs circling a warehouse and jamming the roads.** 1.2.7 made
