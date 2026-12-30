@@ -2533,7 +2533,8 @@ function Viewport(_interface, _map) : GuiObject() constructor {
             if (_index != 0) {
                 var _def_serf = interface.get_game().get_serf(_index);
 
-                if (_serf.get_animation() >= 146 && _serf.get_animation() < 156) {
+                if (_def_serf != undefined &&
+                    _serf.get_animation() >= 146 && _serf.get_animation() < 156) {
                     if ((_serf.get_attacking_field_D() == 0 ||
                          _serf.get_attacking_field_D() == 4) &&
                         _serf.get_counter() < 32) {
@@ -2544,8 +2545,12 @@ function Viewport(_interface, _map) : GuiObject() constructor {
                             _anim = _def_serf.get_animation() - 147;
                         }
 
-                        var _sprite = 198 + ((_serf.get_counter() >> 3) ^ 3);
-                        draw_game_sprite(_lx + _arr_4[2 * _anim], _ly - _arr_4[2 * _anim + 1], _sprite);
+                        /* The table covers the fight moves only (147-166). A
+                           defender in any other pose has no sword to spark. */
+                        if (_anim >= 0 && 2 * _anim + 1 < array_length(_arr_4)) {
+                            var _sprite = 198 + ((_serf.get_counter() >> 3) ^ 3);
+                            draw_game_sprite(_lx + _arr_4[2 * _anim], _ly - _arr_4[2 * _anim + 1], _sprite);
+                        }
                     }
                 }
             }

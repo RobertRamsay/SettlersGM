@@ -7,6 +7,14 @@ Entries up to 1.2.0 are rebuilt from the git history. Those commit messages
 are short, so the early notes are summaries, and the odd change may sit one
 release out from where it really shipped.
 
+## Unreleased
+
+- **Fixed: a crash while knights were fighting.** Removing a road, or losing
+  the land under it, sent away a knight who was in a duel on it. A second
+  attacker could then take him on as well, and the game crashed drawing the
+  fight after one of them had killed him. Knights in a duel now finish it, and
+  an attacker whose opponent is gone or already dead gives up and goes home.
+
 ## 1.2.9
 
 - **Fixed: mines never dug the ground they stood on.** The tile under a mine,

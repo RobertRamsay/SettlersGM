@@ -232,6 +232,27 @@ function serf_handle_serf_knight_prepare_defending_state(_serf) {
   _serf.animation = 84;
 }
 
+/// Is the defender still in this attacker's fight? He must be a living knight
+/// in _state_a or _state_b, the states he can be in at this stage of a duel.
+/// If not - gone, sent off elsewhere, or already killed by another attacker who
+/// had hold of him too - the attacker gives up and walks home. Returns true
+/// when he has, and the caller should return.
+function serf_duel_broken(_serf, _other, _state_a, _state_b) {
+  if (_other != undefined && serf_is_knight(_other) &&
+      (_other.state == _state_a || _other.state == _state_b)) {
+    return false;
+  }
+  if (_other != undefined) {
+    fault_note("serf.duel.partner_not_fighting",
+               "serf " + string(_serf.get_index()) +
+               " state " + string(_serf.state) +
+               " defender " + string(_other.get_index()) +
+               " type " + string(_other.get_type()) +
+               " state " + string(_other.state));
+  }
+  return cf_lost_partner(_serf, undefined);
+}
+
 function serf_handle_knight_attacking(_serf) {
   serf_c_init_tables();
 
@@ -240,7 +261,9 @@ function serf_handle_knight_attacking(_serf) {
   var fight_anim_max = global.serf_c_fight_anim_max;
 
   var def_serf = _serf.game.get_serf(_serf.s.attacking_def_index);
-  if (cf_lost_partner(_serf, def_serf)) {
+  var def_state = (_serf.state == SerfState.knight_attacking_free)
+                  ? SerfState.knight_defending_free : SerfState.knight_defending;
+  if (serf_duel_broken(_serf, def_serf, def_state, def_state)) {
     return;
   }
 
@@ -1381,7 +1404,8 @@ function serf_handle_state_knight_engage_attacking_free_join(_serf) {
     _serf.counter = 0;
 
     var _other = _serf.game.get_serf(_serf.s.attacking_def_index);
-    if (cf_lost_partner(_serf, _other)) {
+    if (serf_duel_broken(_serf, _other, SerfState.knight_engage_defending_free,
+                         SerfState.knight_engage_defending_free)) {
       return;
     }
     var other_pos = _other.pos;
@@ -1411,7 +1435,8 @@ function serf_handle_state_knight_engage_attacking_free_join(_serf) {
 
 function serf_handle_state_knight_prepare_attacking_free(_serf) {
   var _other = _serf.game.get_serf(_serf.s.attacking_def_index);
-  if (cf_lost_partner(_serf, _other)) {
+  if (serf_duel_broken(_serf, _other, SerfState.knight_prepare_defending_free,
+                       SerfState.knight_prepare_defending_free_wait)) {
     return;
   }
   if (_other.state == SerfState.knight_prepare_defending_free_wait) {
@@ -1440,6 +1465,9 @@ function serf_handle_knight_attacking_victory_free(_serf) {
   /* attacking_victory_free.def_index aliases attacking.def_index in C++;
      both are kept in sync by handle_knight_attacking. */
   var _other = _serf.game.get_serf(_serf.s.attacking_victory_free_def_index);
+  if (cf_lost_partner(_serf, _other)) {
+    return;
+  }
 
   var delta = (_serf.game.get_tick() - _other.tick) & 0xFFFF;
   _other.tick = _serf.game.get_tick() & 0xFFFF;

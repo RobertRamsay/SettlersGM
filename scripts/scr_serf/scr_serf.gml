@@ -1277,6 +1277,28 @@ function Serf(_game, _index) : GameObject(_game, _index) constructor {
             case SerfState.ready_to_enter:
             case SerfState.drop_resource_out:
                 return true;
+            /* Knights in a duel. Sending one of the pair lost left the other
+               holding on to him: the freed defender could be engaged by a
+               second attacker, and both then fought - and drew - the same
+               man after one of them had killed him. */
+            case SerfState.knight_prepare_attacking:
+            case SerfState.knight_prepare_defending:
+            case SerfState.knight_attacking:
+            case SerfState.knight_defending:
+            case SerfState.knight_attacking_victory:
+            case SerfState.knight_attacking_defeat:
+            case SerfState.knight_engage_defending_free:
+            case SerfState.knight_engage_attacking_free:
+            case SerfState.knight_engage_attacking_free_join:
+            case SerfState.knight_prepare_attacking_free:
+            case SerfState.knight_prepare_defending_free:
+            case SerfState.knight_prepare_defending_free_wait:
+            case SerfState.knight_attacking_free:
+            case SerfState.knight_defending_free:
+            case SerfState.knight_attacking_victory_free:
+            case SerfState.knight_defending_victory_free:
+            case SerfState.knight_attacking_defeat_free:
+                return true;
             case SerfState.leaving_building:
                 return s.leaving_building_next_state == SerfState.free_walking ||
                        s.leaving_building_next_state == SerfState.stone_cutter_free_walking ||
