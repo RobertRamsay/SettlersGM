@@ -7,7 +7,7 @@ Entries up to 1.2.0 are rebuilt from the git history. Those commit messages
 are short, so the early notes are summaries, and the odd change may sit one
 release out from where it really shipped.
 
-## Unreleased
+## 1.2.10
 
 - **Fixed: a crash while knights were fighting.** Removing a road, or losing
   the land under it, sent away a knight who was in a duel on it. A second
