@@ -678,6 +678,11 @@ function crash_button(_action) {
         case "discard":  crash_answer(false); break;
         case "show":     crash_show_save();   break;
         case "paste":    crash_paste_link();  break;
+        case "itch":     crash_open_itch();   break;
+        case "itch_done":
+            global.crash_asking = false;
+            crash_say("Thank you - that really helps.");
+            break;
         case "no_link":
             global.crash_asking = false;
             crash_say("No problem. Thank you for the report.");
@@ -916,13 +921,29 @@ function crash_discard() {
 /// gives a link) and paste the link back. The game never uploads the file and
 /// never sends a link the player did not paste. Asked once per crash, and
 /// only when that crash wrote a save.
+///
+/// Or they can leave the link in a comment on the game's itch page, which
+/// also gives them somewhere to say what they were doing and get an answer.
 function crash_ask_for_save() {
     crash_ask("Report sent, thank you. Would you share the game it crashed in?"
               + " Upload the crash save to Google Drive (or similar), share it"
-              + " as 'anyone with the link', copy the link, then press PASTE"
-              + " LINK.",
-              ["[ SHOW FILE ]", "[ PASTE LINK ]", "[ NO THANKS ]"],
-              ["show", "paste", "no_link"]);
+              + " as 'anyone with the link' and copy the link. Then press PASTE"
+              + " LINK to send it, or ITCH PAGE to post it in a comment there.",
+              ["[ SHOW FILE ]", "[ PASTE LINK ]", "[ ITCH PAGE ]", "[ NO THANKS ]"],
+              ["show", "paste", "itch", "no_link"]);
+}
+
+/// Open the itch page so the link can go in a comment. The clipboard is left
+/// alone, because the link may be in it; the crash's date is shown instead, to
+/// match the comment to its report. The other buttons stay, in case they have
+/// not uploaded the file yet or would rather not post in public.
+function crash_open_itch() {
+    url_open(UPDATE_PAGE_URL);
+    crash_ask("Paste the link in a comment on the itch page (anyone can read"
+              + " it there), and mention the crash of " + global.crash_stamp
+              + ". Page not open? " + UPDATE_PAGE_URL,
+              ["[ SHOW FILE ]", "[ PASTE LINK ]", "[ ITCH PAGE ]", "[ DONE ]"],
+              ["show", "paste", "itch", "itch_done"]);
 }
 
 /// Where the crash save is, as the player's file manager knows it.
@@ -999,7 +1020,8 @@ function crash_handle_async(_async) {
                clipboard and one press sends it. */
             crash_ask("The link could not be sent (" + string(_http)
                       + "). Try again?",
-                      ["[ PASTE LINK ]", "[ NO THANKS ]"], ["paste", "no_link"]);
+                      ["[ PASTE LINK ]", "[ ITCH PAGE ]", "[ NO THANKS ]"],
+                      ["paste", "itch", "no_link"]);
         }
         return true;
     }

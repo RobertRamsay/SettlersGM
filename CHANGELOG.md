@@ -14,6 +14,9 @@ release out from where it really shipped.
   attacker could then take him on as well, and the game crashed drawing the
   fight after one of them had killed him. Knights in a duel now finish it, and
   an attacker whose opponent is gone or already dead gives up and goes home.
+- **Sharing a crash save is easier.** After a crash report is sent, a new
+  button opens the itch page, where the link to the save can be left in a
+  comment.
 
 ## 1.2.9
 
